@@ -278,6 +278,13 @@ table.t tfoot td { position: sticky; bottom: 0; background: var(--card); font-we
 .ecat { appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239C9381' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 10px center; border-radius: 999px; padding: 6px 28px 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; width: 172px; text-overflow: ellipsis; }
 .ecat:hover, .ecat:focus { border-color: var(--acc-mid); outline: none; }
 .ecat.vuota { border-style: dashed; color: var(--warn); background-color: var(--warn-soft); border-color: transparent; }
+.ecw { position: relative; display: inline-flex; }
+.ecw.prop .ecat { border-color: var(--acc-mid); border-style: dashed; background-color: #F3F5FF; padding-left: 26px; }
+.ecw.prop::before { content: "✦"; position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--acc); font-size: 11px; pointer-events: none; z-index: 1; }
+.ecw.prop.mini { padding-left: 14px; color: var(--acc2); font-weight: 600; }
+.ecw.prop.mini::before { left: 0; }
+.erow .enm b.a:hover { color: var(--acc); }
+.btn[disabled] { opacity: .45; pointer-events: none; }
 .erow .badge { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .erow { grid-template-columns: auto 36px minmax(0, 1fr) auto auto; } .erow .einfo { grid-column: 3 / -1; grid-row: 2; justify-self: start; } }
 .acct { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px; }
@@ -1228,28 +1235,30 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     };
     const sel = F.eTab === "mancante";
     const tipoMov = m => { const d = m.desc; return /POS|APPLE PAY|CARTA \*/i.test(d) ? "Carta" : /PRELIEV/i.test(d) ? "Prelievo" : /SDD|ADDEBITO DIRETTO|ADDEB\. ?DIR|RID/i.test(d) ? "Addebito diretto" : /BONIFIC|BON\.|SEPA CT/i.test(d) ? "Bonifico" : m.cc ? "Carta di credito" : ""; };
-    const avatar = m => { const r = a.get(m.id), cid = F.eCat[m.id] || (r.tipo === "abbinata" ? r.spesa.cat : "") || (m.cat && !m.cat.startsWith("_") ? m.cat : "") || K.suggerisci(pulisci(m.desc))?.cat || ""; const c = S.categories.find(x => x.id === cid);
+    const avatar = m => { const r = a.get(m.id), cid = (r.tipo === "abbinata" ? r.spesa.cat : "") || catAuto(m).cat; const c = S.categories.find(x => x.id === cid);
       if (m.importo > 0) return `<span class="eav" style="background:var(--ok-soft);color:var(--ok)">${ic("download", 17)}</span>`;
       if (r.tipo === "giroconto") return `<span class="eav">${ic("swap", 17)}</span>`;
       if (r.tipo === "carta") return `<span class="eav">${ic("card", 17)}</span>`;
       if (r.tipo === "commissione") return `<span class="eav" style="background:var(--warn-soft);color:var(--warn)">${ic("receipt", 17)}</span>`;
       return c ? `<span class="eav" style="background:color-mix(in srgb, ${colCat(c.id)} 14%, transparent);color:${colCat(c.id)}">${ic(c.icon || "tag", 17)}</span>` : `<span class="eav">${ic("tag", 17)}</span>`; };
-    const catSel2 = m => { const s0 = F.eCat[m.id] || (m.cat && !m.cat.startsWith("_") ? m.cat : "") || K.suggerisci(pulisci(m.desc))?.cat || K.suggerisci(m.desc)?.cat || ""; return `<select class="ecat${s0 ? "" : " vuota"}" data-ecat="${m.id}" aria-label="Categoria"><option value="">Scegli categoria</option>${S.categories.map(c => `<option value="${c.id}"${c.id === s0 ? " selected" : ""}>${esc(c.nome)}</option>`).join("")}</select>`; };
+    const FONTI = { storico: "Proposta dalle tue spese passate", parole: "Proposta dal nome del negozio", importo: "Proposta dall'importo: sembra un caffè" };
+    const catSel2 = m => { const ca = catAuto(m), s0 = ca.cat, prop = !!FONTI[ca.fonte]; return `<span class="ecw${prop ? " prop" : ""}" ${prop ? `title="${FONTI[ca.fonte]}: controllala"` : ""}><select class="ecat${s0 ? "" : " vuota"}" data-ecat="${m.id}" aria-label="Categoria"><option value="">Scegli categoria</option>${S.categories.map(c => `<option value="${c.id}"${c.id === s0 ? " selected" : ""}>${esc(c.nome)}</option>`).join("")}</select></span>`; };
     const info2 = m => { const r = a.get(m.id); return r.tipo === "mancante" || r.tipo === "cartaMov" ? catSel2(m) : info(m); };
     const azione2 = m => {
       const r = a.get(m.id);
       if (F.eTab === "doppione") return `<button class="btn sm soft" data-act="edit" data-id="${r.doppione.id}">Apri</button>`;
-      if (r.tipo === "mancante") return `<button class="btn ico add" data-act="eAdd" data-id="${m.id}" title="Aggiungi a Spiccio" aria-label="Aggiungi">${ic("plus", 17)}</button><button class="btn ico no" data-act="eIgn" data-id="${m.id}" title="Ignora" aria-label="Ignora">${ic("close", 16)}</button>`;
+      if (r.tipo === "mancante") return `<button class="btn ico add" data-act="eAdd1" data-id="${m.id}" title="Aggiungi a Spiccio" aria-label="Aggiungi">${ic("plus", 17)}</button><button class="btn ico no" data-act="eIgn" data-id="${m.id}" title="Ignora" aria-label="Ignora">${ic("close", 16)}</button>`;
       if (r.tipo === "commissione" || r.tipo === "giroconto" || r.tipo === "carta") return `<button class="btn ico no" data-act="eAdd" data-id="${m.id}" title="Aggiungi comunque come spesa" aria-label="Aggiungi comunque">${ic("plus", 16)}</button>`;
       if (r.tipo === "ignorato") return `<button class="btn sm ghost" data-act="eRip" data-id="${m.id}">Ripristina</button>`;
       return "";
     };
     const GG = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
-    const vis = v.slice(0, 400), gruppi = [];
+    if (!sel) F.eSenza = false;
+    const vis = (F.eSenza ? v.filter(m => !catAuto(m).cat) : v).slice(0, 400), gruppi = [];
     for (const m of vis) { const k = m.data.slice(0, 10); if (!gruppi.length || gruppi.at(-1).k !== k) gruppi.push({ k, d: new Date(m.data), mov: [] }); gruppi.at(-1).mov.push(m); }
     const riga = m => { const t = tipoMov(m); return `<div class="erow ${F.eSel.has(m.id) ? "sel" : ""}">${sel ? `<input type="checkbox" data-eck="${m.id}" ${F.eSel.has(m.id) ? "checked" : ""} aria-label="Seleziona">` : "<span></span>"}
         ${avatar(m)}
-        <div class="enm" title="${esc(m.desc)}"><b>${esc(pulisci(m.desc))}</b><small>${[t, m.conto].filter(Boolean).map(esc).join(" · ")}</small></div>
+        <div class="enm" title="${esc(m.desc)}"><b class="a" data-act="eAdd" data-id="${m.id}" style="cursor:pointer">${esc(pulisci(m.desc))}</b><small>${[t, m.conto].filter(Boolean).map(esc).join(" · ")}</small></div>
         <div class="einfo">${info2(m)}</div>
         <div class="eimp ${m.importo > 0 ? "pos" : ""}">${m.importo > 0 ? "+" : "−"}${M(Math.abs(m.importo)).replace(/^-/, "")}</div>
         <div class="eact">${azione2(m)}</div></div>`; };
@@ -1258,11 +1267,11 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       : `<div class="empty" style="padding:40px 22px">${F.eTab === "mancante" ? "Tutto quello che c'è negli estratti è già in Spiccio. 🎉" : "Niente qui."}</div>`;
     const b = $("#ebulk");
     if (b) {
-      const senzaCat = sel ? v.filter(m => !(F.eCat[m.id] || K.suggerisci(pulisci(m.desc))?.cat || K.suggerisci(m.desc)?.cat)).length : 0;
-      const quanti = F.eSel.size || v.length, totSel = Math.abs(somma(F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, m => m.importo));
+const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.filter(m => catAuto(m).cat), senzaCat = sel ? v.filter(m => !catAuto(m).cat).length : 0;
+      const nProp = sel ? v.filter(m => FONTI[catAuto(m).fonte]).length : 0;
       b.innerHTML = sel && v.length ? `<div class="ebar"><input type="checkbox" id="eck-all" style="width:17px;height:17px;accent-color:var(--acc);margin:0;cursor:pointer" ${v.every(m => F.eSel.has(m.id)) ? "checked" : ""} aria-label="Seleziona tutto">
-        <span class="tx">${F.eSel.size ? `<b>${F.eSel.size} selezionate</b> · ${M(totSel)}` : `<b>${v.length} spese</b> da aggiungere · ${M(totSel)}`}${senzaCat ? ` · <span style="color:var(--warn);font-weight:600">${senzaCat} senza categoria</span>` : ""}</span>
-        <span style="flex:1"></span><button class="btn sm pri" data-act="eAddAll">${ic("plus", 15)} ${F.eSel.size ? `Aggiungi le ${quanti}` : `Aggiungi tutte`}</button></div>` : "";
+        <span class="tx">${F.eSel.size ? `<b>${F.eSel.size} selezionate</b>` : `<b>${v.length} da aggiungere</b>`} · ${M(Math.abs(somma(base, m => m.importo)))}${nProp ? ` · <span class="ecw prop mini">${nProp} proposte da controllare</span>` : ""}${senzaCat ? ` · <a data-act="eSenza" style="color:var(--warn);font-weight:650;cursor:pointer">${F.eSenza ? "mostra tutte" : `${senzaCat} senza categoria`}</a>` : ""}</span>
+        <span style="flex:1"></span><button class="btn sm pri" data-act="eAddAll" ${pronte.length ? "" : "disabled"}>${ic("plus", 15)} ${pronte.length === base.length ? (F.eSel.size ? `Aggiungi le ${pronte.length}` : "Aggiungi tutte") : `Aggiungi le ${pronte.length} pronte`}</button></div>` : "";
     }
   }
   function bindEstratti() {
@@ -1281,6 +1290,14 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
         F.eCat[t.dataset.ecat] = t.value;
         t.classList.toggle("vuota", !t.value);
         const m = E.mov.find(x => x.id === t.dataset.ecat);
+        if (m && t.value && F.eTab !== "cartaMov") {
+          const a0 = abbina(), simili = E.mov.filter(x => x.id !== m.id && a0.get(x.id)?.tipo === "mancante" && !F.eCat[x.id] && stessoEsercente(x, m) && catAuto(x).cat !== t.value);
+          simili.forEach(x => F.eCat[x.id] = t.value);
+          commit(S => K.impara(pulisci(m.desc), t.value, null, null), { after: null });
+          renderTabE();
+          if (simili.length) toast(`Fatto anche per ${plural(simili.length, "altro movimento", "altri movimenti")}`, `${pulisci(m.desc)} ora è sempre ${K.catNome(t.value)}. Lo ricordo anche per i prossimi estratti.`, "ok");
+          return;
+        }
         if (m && F.eTab === "cartaMov" && t.value) { m.cat = t.value; E._rev = (E._rev || 0) + 1; saveE(); commit(S => K.impara(pulisci(m.desc), t.value, null, null), { after: null }); }
         return;
       }
@@ -1289,20 +1306,63 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     };
     renderTabE();
   }
+
+  // ----------------- CATEGORIA AUTOMATICA DEI MOVIMENTI -----------------
+  // Ordine: scelta a mano > già decisa > imparata/regole di Spiccio > storico delle tue spese > parole note > importo.
+  const DIZ = [
+    ["spesa", /esselunga|\bcoop\b|conad|carrefour|\blidl\b|eurospin|\bpam\b|penny|\baldi\b|\biper\b|tigros|\bunes\b|il gigante|bennet|despar|interspar|\bcrai\b|\bsigma\b|todis|\bmd\b|naturasi|basko|famila|\bu2\b|simply|supermerc|alimentar|macelleria|salumeria|panific|panetteria|\bforno\b|ortofrutt|frutta|mercato|pescheria|gastronomia|minimarket|market\b|sapori/i],
+    ["bar", /\bbar\b|caff[eè]|coffee|pasticc|gelat|cornett|starbucks|torrefaz|latteria|colazion|brioche/i],
+    ["aperitivo", /ristor|pizz|trattoria|osteria|sushi|burger|mcdonald|\bkfc\b|kebab|poke|\bfood\b|kitchen|bistrot|enoteca|cocktail|\bpub\b|birr|brew|deliveroo|glovo|just ?eat|uber ?eats|\bwine\b|taverna|grill|ramen|tacos|piadin|spritz|lounge|cucina|locanda|braceria|steak|ristoro|tavola calda|rosticc|focacc|\bclub\b/i],
+    ["sigarette", /tabacc|\btab\b|iqos|svapo|vape|tabaccheria/i],
+    ["palestra", /palestra|\bgym\b|fitness|virgin active|mcfit|piscina|crossfit|decathlon|\bsport/i],
+    ["cura", /barbier|parrucch|\bhair|estetic|beauty|profumeria|sephora|douglas|\bkiko\b|acqua e sapone|tigota|caddy|bottega verde|lush/i],
+    ["carburante", /\beni\b|enilive|\bq8\b|\bip\b|tamoil|\besso\b|agip|\bshell\b|carbur|benzin|distribut|autostrad|telepass|parchegg|easypark|\bsaba\b|apcoa|\bpark/i],
+    ["imprevisti", /farmac|parafarm|medic|clinic|ospedal|dentist|ottic|laborator|analisi|veterin|officina|gommist|meccanic|carrozz|\bmulta|\btaxi\b|freenow|itaxi|\buber\b(?! ?eats)/i],
+    ["viaggi", /ryanair|easyjet|wizz|ita airways|vueling|trenitalia|\bitalo\b|booking|airbnb|hotel|expedia|aeroport|airport|binter|iberia|lufthansa|flixbus|hostel|\bb ?& ?b\b|volotea|marriott|hilton|\bnh\b/i],
+    ["casa", /\bikea\b|leroy|brico|castorama|maisons du monde|zara home|mondo convenienza|tecnomat|ferrament|vivaio|garden|flying tiger|\btedi\b|\baction\b|casalinghi|mediaworld|unieuro|euronics/i],
+    ["regali", /fiori|fiorist|regal|\bgift|librer|feltrinelli|mondadori|giocattol|toys/i],
+    ["abbigliamento", /\bzara\b|\bh ?& ?m\b|uniqlo|primark|\bovs\b|benetton|calzedonia|intimissimi|tezenis|\bnike\b|adidas|foot ?locker|zalando|\basos\b|scarpe|calzatur|pull ?& ?bear|bershka|stradivarius|\bmango\b|\bcoin\b|rinascente|\blevi/i],
+  ];
+  const STOPW = new Set(["il", "lo", "la", "le", "gli", "di", "da", "del", "della", "dei", "e", "the", "srl", "spa", "snc", "sas", "srls", "di", "bar", "caffe", "caffè", "ristorante", "pizzeria", "trattoria", "osteria", "pasticceria", "farmacia", "pagamento", "milano", "roma", "torino"]);
+  const parolaChiave = t => (String(t || "").toLowerCase().replace(/[^a-zà-ù0-9 ]/g, " ").split(/\s+/).find(w => w.length >= 4 && !STOPW.has(w) && !/^\d+$/.test(w)) || "");
+  let _ix = null, _ixKey = "";
+  function indiceStorico() {
+    const key = S.spese.length + "|" + Object.keys(S.imparate || {}).length + "|" + (S.meta.updatedAt || "");
+    if (_ix && _ixKey === key) return _ix;
+    const per = {}, add = (t, cat, n = 1) => { const w = parolaChiave(t); if (!w || !cat) return; (per[w] = per[w] || {})[cat] = (per[w][cat] || 0) + n; };
+    S.spese.forEach(x => { if (x.nota && x.cat && x.tipo !== "rimborso") add(x.nota, x.cat); });
+    Object.entries(S.imparate || {}).forEach(([k, v]) => add(k, v.cat, 2));
+    _ix = {}; for (const [w, c] of Object.entries(per)) { const tot = Object.values(c).reduce((a, b) => a + b, 0), best = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; if (best[1] / tot >= .7) _ix[w] = best[0]; }
+    _ixKey = key; return _ix;
+  }
+  function catAuto(m) {
+    const ok = id => id && S.categories.some(c => c.id === id) ? id : null;
+    if (ok(F.eCat[m.id])) return { cat: F.eCat[m.id], fonte: "scelta" };
+    if (m.cat && ok(m.cat)) return { cat: m.cat, fonte: "scelta" };
+    const nome = pulisci(m.desc);
+    const sug = K.suggerisci(nome) || K.suggerisci(m.desc);
+    if (sug && ok(sug.cat)) return { cat: sug.cat, sub: sug.sub || null, fonte: "imparata" };
+    const st = indiceStorico()[parolaChiave(nome)];
+    if (ok(st)) return { cat: st, fonte: "storico" };
+    for (const [id, rx] of DIZ) if (ok(id) && rx.test(nome)) return { cat: id, fonte: "parole" };
+    if (m.importo < 0 && Math.abs(m.importo) <= 2.6 && /POS|CARTA/i.test(m.desc) && ok("bar")) return { cat: "bar", fonte: "importo" };
+    return { cat: "", fonte: "" };
+  }
+  const stessoEsercente = (a, b) => { const x = chiaveEs(pulisci(a.desc)), y = chiaveEs(pulisci(b.desc)); return x === y || (parolaChiave(x) && parolaChiave(x) === parolaChiave(y)); };
+  const chiaveEs = t => String(t || "").toLowerCase().replace(/[^a-zà-ù0-9 ]/g, " ").replace(/\s+/g, " ").trim();
   function aggiungiMov(ids) {
     const movs = E.mov.filter(m => ids.includes(m.id));
-    const senza = movs.filter(m => !(F.eCat[m.id] || K.suggerisci(pulisci(m.desc))?.cat || K.suggerisci(m.desc)?.cat));
-    if (senza.length) { toast("Manca la categoria", `Sceglila per ${plural(senza.length, "movimento", "movimenti")} prima di aggiungere.`, "warn"); return; }
+    const pronti = movs.filter(m => catAuto(m).cat), senza = movs.length - pronti.length;
+    if (!pronti.length) { toast("Manca la categoria", `Sceglila per ${plural(senza, "movimento", "movimenti")} e poi aggiungi.`, "warn"); return; }
     commit(S => {
-      for (const m of movs) {
-        const nota = pulisci(m.desc), sug = K.suggerisci(nota) || K.suggerisci(m.desc);
-        const cat = F.eCat[m.id] || sug.cat;
-        const o = touch({ id: uid("sp"), ts: new Date(m.data).toISOString(), importo: Math.abs(m.importo), cat, sub: cat === sug?.cat ? sug.sub || null : null, nota, tipo: "spesa", metodo: m.conto, motivo: "", daEstratto: m.id });
-        S.spese.push(o); K.impara(nota, cat, o.sub, m.conto);
+      for (const m of pronti) {
+        const nota = pulisci(m.desc), ca = catAuto(m);
+        const o = touch({ id: uid("sp"), ts: new Date(m.data).toISOString(), importo: Math.abs(m.importo), cat: ca.cat, sub: ca.sub || null, nota, tipo: "spesa", metodo: m.conto, motivo: "", daEstratto: m.id });
+        S.spese.push(o); K.impara(nota, ca.cat, o.sub, m.conto);
       }
     });
-    F.eSel.clear();
-    toast(movs.length === 1 ? "Aggiunta a Spiccio" : `${movs.length} spese aggiunte a Spiccio`, "Arrivano anche sull'iPhone.", "ok");
+    pronti.forEach(m => { F.eSel.delete(m.id); delete F.eCat[m.id]; });
+    toast(pronti.length === 1 ? `${pulisci(pronti[0].desc)} aggiunta a Spiccio` : `${pronti.length} spese aggiunte a Spiccio`, senza ? `${plural(senza, "resta", "restano")} da completare: ${senza === 1 ? "manca" : "mancano"} la categoria.` : "Arrivano anche sull'iPhone.", "ok");
   }
 
   // ============================== ANALISI =============================
@@ -2283,6 +2343,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     categorizza: () => modaleCategorizza(),
     perClaude: async () => { const txt = riepilogoPerClaude(); try { await navigator.clipboard.writeText(txt); toast("Riepilogo copiato", "Incollalo nella chat con Claude: contiene solo totali, niente movimenti né numeri di conto.", "ok"); } catch (e) { modal("Riepilogo per Claude", `<textarea class="inp" style="width:100%;height:50vh;font:12px ui-monospace,monospace">${esc(txt)}</textarea>`, `<button class="btn pri" data-x>Chiudi</button>`); } },
     eTab: d => { F.eTab = d.v; F.eSel.clear(); $$("button[data-act=eTab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); renderTabE(); },
+    eAdd1: d => { const m = E.mov.find(x => x.id === d.id); if (!m) return; if (catAuto(m).cat) aggiungiMov([m.id]); else modaleSpesa({ mov: m }); },
+    eSenza: () => { F.eSenza = !F.eSenza; renderTabE(); },
     eAdd: d => { const m = E.mov.find(x => x.id === d.id); if (m) modaleSpesa({ mov: m }); },
     eAddAll: () => { const ids = F.eSel.size ? [...F.eSel] : movDellaTab().map(m => m.id); aggiungiMov(ids); },
     eIgn: d => { const m = E.mov.find(x => x.id === d.id); if (m) { m.stato = "ignorato"; E._rev = (E._rev || 0) + 1; saveE(); animate = false; render(); } },
