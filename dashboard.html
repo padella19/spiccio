@@ -693,7 +693,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   }
   function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 
-  async function importaFile(file) {
+  let cartaForzata = false;
+  async function importaFile(file, opz = {}) {
     let rows;
     try { rows = await leggiFile(file); } catch (e) { toast("Non riesco a leggere il file", e.message, "bad"); return; }
     if (!rows.length) { toast("File vuoto", "", "bad"); return; }
@@ -703,8 +704,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     if (ricordo) map = { ...map, ...ricordo.map };
     const conti = Object.keys(E.conti);
     const pos = righeMovimenti(rows, map, "x"), quotaPos = pos.length ? pos.filter(m => m.importo > 0).length / pos.length : 0;
-    const pareCarta = ricordo?.carta ?? (/carta|credit|amex|american|visa|mastercard|nexi/i.test(file.name) || rows.slice(0, map.header + 1).some(r => r.some(c => /carta di credito|credit card/i.test(String(c)))) || quotaPos > .7);
-    const nomeDaFile = ricordo?.conto || (pareCarta ? "Carta di credito" : null) || (/revolut/i.test(file.name) || rows[map.header].some(c => /started date/i.test(c)) ? "Revolut" : /mediobanca|chebanca/i.test(file.name) ? "Mediobanca Premier" : (Object.entries(E.conti).find(([, c]) => !c.carta)?.[0] || ""));
+    const pareCarta = opz.carta || (ricordo?.carta ?? (/carta|credit|amex|american|visa|mastercard|nexi/i.test(file.name) || rows.slice(0, map.header + 1).some(r => r.some(c => /carta di credito|credit card/i.test(String(c)))) || quotaPos > .7));
+    const nomeDaFile = (opz.carta && !ricordo?.carta ? "Carta di credito" : null) || ricordo?.conto || (pareCarta ? "Carta di credito" : null) || (/revolut/i.test(file.name) || rows[map.header].some(c => /started date/i.test(c)) ? "Revolut" : /mediobanca|chebanca/i.test(file.name) ? "Mediobanca Premier" : (Object.entries(E.conti).find(([, c]) => !c.carta)?.[0] || ""));
     const hdr = rows[map.header].map(c => String(c).trim());
     const opt = (sel) => `<option value="-1">—</option>` + hdr.map((h, i) => `<option value="${i}"${i === sel ? " selected" : ""}>${esc(h || "colonna " + (i + 1))}</option>`).join("");
     const body = `<p class="note" style="margin-top:0">Ho letto <b>${esc(file.name)}</b>. Controlla che le colonne siano giuste: lo chiedo solo la prima volta per ogni banca.</p>
@@ -721,7 +722,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
         <div class="fld"><label>e entrate</label><select class="inp" id="i-avere">${opt(map.avere)}</select></div>
       </div>
       <div id="i-prev" style="margin-top:16px"></div>`;
-    return new Promise(fine => modal("Carica estratto conto · " + file.name, body, `<span class="sp"></span><button class="btn" data-x>Annulla</button><button class="btn pri" id="i-ok">Importa</button>`, (ov, close) => {
+    return new Promise(fine => modal((pareCarta ? "Carica estratto carta di credito · " : "Carica estratto conto · ") + file.name, body, `<span class="sp"></span><button class="btn" data-x>Annulla</button><button class="btn pri" id="i-ok">Importa</button>`, (ov, close) => {
       const segno = mv => { const qp = mv.length ? mv.filter(m => m.importo > 0).length / mv.length : 0; return $("#i-carta", ov).checked && qp > .6 ? mv.map(m => ({ ...m, importo: -m.importo })) : mv; };
       const leggi = () => ({ ...map, data: +$("#i-data", ov).value, desc: +$("#i-desc", ov).value, desc2: +$("#i-desc2", ov).value, imp: +$("#i-imp", ov).value, fee: +$("#i-fee", ov).value, dare: +$("#i-dare", ov).value, avere: +$("#i-avere", ov).value });
       const prev = () => {
@@ -771,9 +772,9 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       body = renderOggi();
     }
     else if (view === "spese") { sub = "Clic sulla nota per modificarla. Categoria, sottocategoria e metodo si cambiano direttamente dalla tabella."; azioni = nuova; body = renderSpese(); }
-    else if (view === "estratti") { sub = "Confronto quello che dice la banca con quello che hai registrato in Spiccio"; azioni = `<button class="btn pri" data-act="carica">${ic("upload", 17)} Carica estratto</button>`; body = renderEstratti(); }
+    else if (view === "estratti") { sub = "Confronto quello che dice la banca con quello che hai registrato in Spiccio"; azioni = `<button class="btn" data-act="caricaCarta">${ic("card", 17)} Carica carta di credito</button><button class="btn pri" data-act="carica">${ic("upload", 17)} Carica estratto</button>`; body = renderEstratti(); }
     else if (view === "analisi") { sub = `Il mese di Spiccio va dal ${S.settings.giornoStipendio}, giorno dello stipendio, al ${S.settings.giornoStipendio - 1} del mese dopo`; azioni = `<div class="seg">${[3, 6, 12].map(n => `<button data-act="anaN" data-v="${n}" aria-pressed="${F.anaN === n}">${n} mesi</button>`).join("")}</div>`; body = renderAnalisi(); }
-    else if (view === "anni") { sub = "Dagli estratti conto: entrate, uscite, risparmio e abitudini anno per anno"; azioni = `<button class="btn pri" data-act="carica">${ic("upload", 17)} Carica estratti</button>`; body = renderAnni(); }
+    else if (view === "anni") { sub = "Dagli estratti conto: entrate, uscite, risparmio e abitudini anno per anno"; azioni = `<button class="btn" data-act="caricaCarta">${ic("card", 17)} Carica carta di credito</button><button class="btn pri" data-act="carica">${ic("upload", 17)} Carica estratti</button>`; body = renderAnni(); }
     else if (view === "patrimonio") { const u = K.patrimonio().ultimoCheck; sub = u ? `Conti aggiornati al check di ${MESI[+u.mese.slice(5) - 1]} ${u.mese.slice(0, 4)}` : "Nessun check di metà mese ancora"; body = renderPatrimonio(); }
     else if (view === "budget") { sub = "Le modifiche arrivano anche sull'iPhone"; body = renderBudget(); }
     else if (view === "report") { sub = "Da salvare in PDF o mandare per mail"; azioni = `${selMese("f-rep", F.repMese)}<button class="btn" data-act="mail">${ic("link", 16)} Mail</button><button class="btn pri" data-act="print">${ic("print", 16)} Salva PDF</button>`; body = renderReport(); }
@@ -838,8 +839,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
           <div class="chip"><div class="k">Già speso</div><div class="v">${M0(q.speso)}</div></div>
         </div>
       </div>
-      <div class="chart" data-chart="ritmo" style="height:200px"></div>
-      <div class="legend"><span><i class="ln" style="background:var(--acc)"></i>Speso finora</span><span><i class="lgdash"></i>Ritmo del budget</span><span><i class="lgdot"></i>Proiezione</span><span style="margin-left:auto">${rangeMese(mesi()[0])}</span></div>
+      <div class="chart" data-chart="ritmo" style="height:250px;margin-top:8px"></div>
+      <div class="legend"><span><i class="ln" style="background:var(--acc)"></i>Speso finora</span><span><i class="lgdash"></i>Ritmo del budget</span><span><i class="lgdot"></i>Proiezione</span><span><i class="ln" style="background:var(--acc-mid)"></i>Speso ogni giorno</span><span style="margin-left:auto">${rangeMese(mesi()[0])}</span></div>
     </section>`;
 
     const sett = `<section class="card tilt s4 stretch ${anim()}">
@@ -855,6 +856,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     // da sistemare
     const re = riepilogoE(), todo = [];
     if (re.mancante.length || re.doppione.length) todo.push(`<div class="li click" data-go="estratti"><span class="av acc">${ic("receipt", 18)}</span><div class="tx"><div class="t1">${plural(re.mancante.length, "spesa manca", "spese mancano")} in Spiccio</div><div class="t2">dagli estratti conto · ${M(somma(re.mancante, m => -m.importo))}${re.doppione.length ? ` · ${plural(re.doppione.length, "possibile doppione", "possibili doppioni")}` : ""}</div></div>${ic("chevron", 16)}</div>`);
+    const ccScoperti = E.mov.filter(m => m.importo < 0 && !m.cc && RX_SALDOCARTA.test(m.desc) && giorni(new Date(), m.data) <= 75 && !cartaCoperta(new Date(m.data)));
+    if (ccScoperti.length) todo.push(`<div class="li click" data-act="caricaCarta"><span class="av blue">${ic("card", 18)}</span><div class="tx"><div class="t1">Carta di credito senza dettaglio</div><div class="t2">${plural(ccScoperti.length, "addebito", "addebiti")} da ${M(somma(ccScoperti, m => -m.importo))} · carica l'estratto della carta</div></div>${ic("chevron", 16)}</div>`);
     if (S.inbox.length) todo.push(`<div class="li click" data-act="inbox1"><span class="av blue">${ic("card", 18)}</span><div class="tx"><div class="t1">${plural(S.inbox.length, "pagamento dal Wallet", "pagamenti dal Wallet")}</div><div class="t2">${S.inbox.slice(0, 3).map(x => `${esc(x.esercente || "?")} ${M(x.importo)}`).join(" · ")}</div></div>${ic("chevron", 16)}</div>`);
     K.fisseVariabiliDaConfermare().forEach(f => todo.push(`<div class="li click" data-act="confFissa" data-id="${f.id}"><span class="av warn">${ic("receipt", 18)}</span><div class="tx"><div class="t1">${esc(f.nome)}: conferma l'importo</div><div class="t2">esce il ${dShort(f.data)} · stimato ${M(f.importo)}</div></div>${ic("chevron", 16)}</div>`));
     if (K.checkInSospeso()) todo.push(`<div class="li"><span class="av warn">${ic("chart", 18)}</span><div class="tx"><div class="t1">Check di metà mese</div><div class="t2">aggiorna i conti dall'app sull'iPhone</div></div></div>`);
@@ -1114,7 +1117,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     const drop = `<section class="drop ${anim()}" id="drop">
       <div style="flex:1 1 280px;display:flex;align-items:center;gap:14px">
         <span class="scene" aria-hidden="true"><span class="sheet"></span><span class="sheet"></span><span class="sheet"></span></span>
-        <div><div style="font-weight:650">Trascina qui il file della banca</div><div class="mut" style="font-size:12.5px">CSV o Excel · ${SECURE ? "nulla resta sul computer: i movimenti vanno su GitHub cifrati con la tua password" : "resta solo su questo dispositivo"}</div></div>
+        <div><div style="font-weight:650">Trascina qui il file della banca</div><div class="mut" style="font-size:12.5px">CSV o Excel, del conto o della carta di credito · ${SECURE ? "nulla resta sul computer: i movimenti vanno su GitHub cifrati con la tua password" : "resta solo su questo dispositivo"}</div></div>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">${conti.length ? conti.map(([n, c]) => { const gg = c.ultimo ? giorni(new Date(), c.ultimo) : 999; return `<div class="acct"><b>${esc(n)}</b><span class="${gg > 35 ? "wrn" : ""}">aggiornato al ${c.ultimo ? dDay(new Date(c.ultimo)) : "—"}</span></div>`; }).join("") : `<div class="acct"><b>Nessun conto</b><span>carica il primo estratto</span></div>`}</div>
     </section>`;
@@ -1835,28 +1838,62 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     },
     ritmo(el) {
       const c = mesi()[0], { pts, gg } = K.giornalieroCiclo(), q = K.quadroMese();
-      const w = W(el), h = H(el), x0 = 6, top = 26, base = h - 24;
-      const mx = niceMax(Math.max(q.disponibile, q.proiezione, pts.at(-1)?.cum || 0) * 1.05);
-      const y = v => base - (base - top) * v / mx, x = i => x0 + (w - x0 - 8) * i / gg;
-      const last = pts.at(-1);
+      const w = W(el), h = H(el), padL = 52, padR = 128, top = 18, base = h - 30, pw = w - padL - padR;
+      const last = pts.at(-1), oggiCum = last ? last.cum : 0, oggiI = last ? last.i + 1 : 0;
+      const rbOggi = q.disponibile * oggiI / gg, diff = rbOggi - oggiCum;
+      const vmax = Math.max(q.disponibile, q.proiezione, oggiCum, 1) * 1.06, stepY = niceMax(vmax / 4), mx = Math.ceil(vmax / stepY) * stepY;
+      const y = v => base - (base - top) * v / mx, x = i => padL + pw * i / gg;
+      const pill = (px, py, txt, { anchor = "start", bg = "var(--card)", col = "var(--ink)", bd = "var(--line)", bold = true, fs = 12 } = {}) => {
+        const tw = txt.length * fs * .58 + 18, hh = fs + 10, rx0 = anchor === "end" ? px - tw : anchor === "middle" ? px - tw / 2 : px;
+        return `<g class="fade"><rect x="${rx0}" y="${py - hh / 2}" width="${tw}" height="${hh}" rx="${hh / 2}" fill="${bg}" stroke="${bd}"/><text x="${rx0 + tw / 2}" y="${py + fs * .36}" text-anchor="middle" fill="${col}" font-size="${fs}" font-weight="${bold ? 700 : 500}">${esc(txt)}</text></g>`;
+      };
       let o = `<svg width="${w}" height="${h}" role="img" aria-label="Spesa cumulata del mese contro il ritmo del budget">`;
-      [0.5, 1].forEach(t => o += `<line x1="${x0}" x2="${w}" y1="${y(mx * t)}" y2="${y(mx * t)}" stroke="var(--line)"/><text x="${x0 + 2}" y="${y(mx * t) - 6}" fill="var(--dim)" font-size="11">${fmtAx(mx * t)}</text>`);
-      o += `<line x1="${x0}" x2="${w}" y1="${base}" y2="${base}" stroke="var(--line)"/>`;
+      // griglia con gli importi
+      Array.from({ length: Math.round(mx / stepY) + 1 }, (_, k) => k * stepY / mx).forEach(t => { const v = mx * t; o += `<line x1="${padL}" x2="${padL + pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" ${t ? 'stroke-dasharray="2 4"' : ""}/><text x="${padL - 8}" y="${y(v) + 4}" text-anchor="end" fill="var(--dim)" font-size="11">${fmtAx(v)}</text>`; });
+      // spesa di ogni giorno (barre basse)
+      const giorn = pts.map((p, k) => p.cum - (k ? pts[k - 1].cum : 0)), mxG = Math.max(...giorn, 1), bw = Math.max(2, pw / gg - 3);
+      pts.forEach((p, k) => { if (giorn[k] > 0) { const bh = Math.max(2, 34 * giorn[k] / mxG); o += `<rect class="growy" style="transform-origin:0 ${base}px;animation-delay:${.3 + k * .02}s" x="${x(p.i) + (pw / gg - bw) / 2}" y="${base - bh}" width="${bw}" height="${bh}" rx="2" fill="var(--acc-mid)" opacity=".55"/>`; } });
+      // ritmo del budget
       o += `<line x1="${x(0)}" y1="${y(0)}" x2="${x(gg)}" y2="${y(q.disponibile)}" stroke="var(--dim)" stroke-width="1.6" stroke-dasharray="6 6"/>`;
       const line = [`M${x(0)},${y(0)}`, ...pts.map(p => `L${x(p.i + 1)},${y(p.cum)}`)].join("");
       if (last) {
-        o += `<path class="fade" d="${line} L${x(last.i + 1)},${base} L${x(0)},${base} Z" fill="var(--acc)" opacity=".1"/>`;
-        o += `<path class="fade" d="M${x(last.i + 1)},${y(last.cum)} L${x(gg)},${y(q.proiezione)}" stroke="var(--acc)" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round" fill="none" opacity=".75"/>`;
+        o += `<path class="fade" d="${line} L${x(oggiI)},${base} L${x(0)},${base} Z" fill="var(--acc)" opacity=".08"/>`;
+        o += `<path class="fade" d="M${x(oggiI)},${y(oggiCum)} L${x(gg)},${y(q.proiezione)}" stroke="var(--acc)" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round" fill="none" opacity=".75"/>`;
+        // distanza dal budget a oggi
+        const gap = Math.abs(y(rbOggi) - y(oggiCum)), diffTxt = `${M0(Math.abs(diff))} ${diff >= 0 ? "sotto" : "sopra"} il budget`;
+        if (gap > 14) {
+          const bx = x(oggiI) - 12, col = diff >= 0 ? "var(--ok)" : "var(--bad)";
+          o += `<g class="fade"><line x1="${bx}" x2="${bx}" y1="${y(rbOggi)}" y2="${y(oggiCum)}" stroke="${col}" stroke-width="2"/><line x1="${bx - 4}" x2="${bx + 4}" y1="${y(rbOggi)}" y2="${y(rbOggi)}" stroke="${col}" stroke-width="2"/><line x1="${bx - 4}" x2="${bx + 4}" y1="${y(oggiCum)}" y2="${y(oggiCum)}" stroke="${col}" stroke-width="2"/></g>`;
+          if (gap >= 40) o += pill(bx - 8, (y(rbOggi) + y(oggiCum)) / 2, diffTxt, { anchor: "end", bg: diff >= 0 ? "var(--ok-soft)" : "var(--bad-soft)", col, bd: "transparent", fs: 11.5 });
+          o += `<circle class="fade" cx="${x(oggiI)}" cy="${y(rbOggi)}" r="3.5" fill="var(--card)" stroke="var(--dim)" stroke-width="1.6"/>`;
+        }
         o += `<path class="draw" pathLength="1" d="${line}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
-        o += `<circle class="fade" cx="${x(last.i + 1)}" cy="${y(last.cum)}" r="6" fill="var(--acc)" stroke="var(--card)" stroke-width="3"/>`;
-        o += `<text class="fade" x="${Math.min(x(last.i + 1) + 10, w - 120)}" y="${y(last.cum) - 10}" fill="var(--ink2)" font-size="12">oggi · ${M0(last.cum)}</text>`;
-        o += `<text class="fade" x="${w - 4}" y="${Math.max(14, y(q.proiezione) - 10)}" text-anchor="end" fill="var(--ink)" font-family="Space Grotesk" font-size="14" font-weight="700">${M0(q.proiezione)} a fine mese</text>`;
+        o += `<line x1="${x(oggiI)}" x2="${x(oggiI)}" y1="${top}" y2="${base}" stroke="var(--ink)" stroke-width="1" opacity=".18"/>`;
+        o += `<circle class="fade" cx="${x(oggiI)}" cy="${y(oggiCum)}" r="6" fill="var(--acc)" stroke="var(--card)" stroke-width="3"/>`;
+        let ly = diff >= 0 ? y(oggiCum) + 22 : y(oggiCum) - 22;
+        if (ly > base - 12) ly = y(oggiCum) - 22; if (ly < top + 10) ly = y(oggiCum) + 22;
+        const tOggi = `Oggi ${M0(oggiCum)}` + (gap < 40 && Math.abs(diff) >= 1 ? ` · ${diffTxt}` : "");
+        o += pill(Math.min(x(oggiI), padL + pw - tOggi.length * 3.5), ly, tOggi, { anchor: "middle", bg: "var(--acc)", col: "#fff", bd: "transparent" });
       }
-      [0, Math.floor(gg / 2), gg - 1].forEach(i => { const dd = new Date(c.s); dd.setDate(dd.getDate() + i); o += `<text x="${Math.max(x0 + 14, Math.min(w - 20, x(i + .5)))}" y="${h - 6}" text-anchor="middle" fill="var(--mut)" font-size="12">${dShort(dd)}</text>`; });
-      const step = (w - x0 - 8) / gg;
-      pts.forEach(p => {
+      // etichette a destra: budget e proiezione, senza sovrapporsi
+      const lab = [{ v: q.disponibile, t1: "Budget", t2: M0(q.disponibile), col: "var(--mut)" }];
+      if (last) lab.push({ v: q.proiezione, t1: "Fine mese ≈", t2: M0(q.proiezione), col: "var(--acc)" });
+      lab.forEach(l => l.py = y(l.v)); lab.sort((a, b) => a.py - b.py);
+      for (let k = 1; k < lab.length; k++) if (lab[k].py - lab[k - 1].py < 34) lab[k].py = lab[k - 1].py + 34;
+      if (lab.at(-1).py > base - 6) { const sh = lab.at(-1).py - (base - 6); lab.forEach(l => l.py -= sh); }
+      lab.forEach(l => {
+        o += `<circle class="fade" cx="${x(gg)}" cy="${y(l.v)}" r="4" fill="var(--card)" stroke="${l.col}" stroke-width="2"/>`;
+        if (Math.abs(l.py - y(l.v)) > 2) o += `<path class="fade" d="M${x(gg) + 5},${y(l.v)} L${x(gg) + 12},${l.py}" stroke="${l.col}" stroke-width="1" fill="none" opacity=".5"/>`;
+        o += `<text class="fade" x="${x(gg) + 14}" y="${l.py - 3}" fill="var(--mut)" font-size="11">${l.t1}</text><text class="fade" x="${x(gg) + 14}" y="${l.py + 13}" fill="${l.col}" font-family="Space Grotesk" font-size="16" font-weight="700">${L.nascondi ? "•••" : l.t2}</text>`;
+      });
+      // asse dei giorni
+      const tick = new Set([0, Math.floor(gg / 3), Math.floor(2 * gg / 3), gg - 1]);
+      tick.forEach(i => { if (last && Math.abs(i - last.i) < 2 && i !== last.i) return; const dd = new Date(c.s); dd.setDate(dd.getDate() + i); o += `<text x="${x(i + .5)}" y="${h - 8}" text-anchor="middle" fill="var(--mut)" font-size="12">${dShort(dd)}</text>`; });
+      if (last && !tick.has(last.i)) o += `<text x="${x(last.i + .5)}" y="${h - 8}" text-anchor="middle" fill="var(--acc)" font-size="12" font-weight="700">${dShort(last.d)}</text>`;
+      const step = pw / gg;
+      pts.forEach((p, k) => {
         const rb = q.disponibile * (p.i + 1) / gg;
-        o += `<g class="hx" ${tip(`<b>${dShort(p.d)}</b> · giorno ${p.i + 1}<br>Speso finora ${M(p.cum)}<br><span class="m">Da budget ${M(rb)} · ${p.cum <= rb ? "sotto di " + M(rb - p.cum) : "sopra di " + M(p.cum - rb)}</span>`)}><rect x="${x(p.i + .5)}" y="0" width="${step}" height="${base}" fill="transparent"/><line class="g" x1="${x(p.i + 1)}" x2="${x(p.i + 1)}" y1="${top - 10}" y2="${base}"/><circle cx="${x(p.i + 1)}" cy="${y(p.cum)}" r="5" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/></g>`;
+        o += `<g class="hx" ${tip(`<b>${dShort(p.d)}</b> · giorno ${p.i + 1}<br>Speso quel giorno ${M(giorn[k])}<br>Speso finora ${M(p.cum)}<br><span class="m">Da budget ${M(rb)} · ${p.cum <= rb ? "sotto di " + M(rb - p.cum) : "sopra di " + M(p.cum - rb)}</span>`)}><rect x="${x(p.i)}" y="0" width="${step}" height="${base}" fill="transparent"/><line class="g" x1="${x(p.i + 1)}" x2="${x(p.i + 1)}" y1="${top}" y2="${base}"/><circle cx="${x(p.i + 1)}" cy="${y(p.cum)}" r="5" fill="var(--acc)" stroke="var(--card)" stroke-width="2"/></g>`;
       });
       return o + `</svg>`;
     },
@@ -2179,7 +2216,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     csv: () => esportaCSV(),
     inbox1: () => { const it = S.inbox.slice().sort((a, b) => a.ts < b.ts ? -1 : 1)[0]; if (it) modaleSpesa({ inbox: it }); },
     confFissa: d => confermaFissa(d.id),
-    carica: () => $("#gfile").click(),
+    carica: () => { cartaForzata = false; $("#gfile").click(); },
+    caricaCarta: () => { cartaForzata = true; $("#gfile").click(); },
     anno: d => { F.anno = d.v; F.anniCat = null; animate = false; render(); },
     anniCat: d => { F.anniCat = d.v && F.anniCat !== d.v ? d.v : null; animate = false; render(); if (F.anniCat) setTimeout(() => $("#anni-det")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); },
     categorizza: () => modaleCategorizza(),
@@ -2215,7 +2253,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       else if (/^[1-8]$/.test(e.key) && !isMobile()) go(VIEWS[+e.key - 1][0]);
       else if (e.key === "r" || e.key === "R") sync(true);
     });
-    const gf = $("#gfile"); gf.onchange = async () => { const fs = [...gf.files]; gf.value = ""; for (const f of fs) await importaFile(f); };
+    const gf = $("#gfile"); gf.onchange = async () => { const fs = [...gf.files], carta = cartaForzata; gf.value = ""; cartaForzata = false; for (const f of fs) await importaFile(f, { carta }); };
     document.addEventListener("pointermove", showTip, { passive: true });
     document.addEventListener("pointerdown", showTip, { passive: true });
     document.addEventListener("scroll", () => { const t = $("#tip"); if (t) t.hidden = true; }, { passive: true });
