@@ -239,13 +239,47 @@ table.t tfoot td { position: sticky; bottom: 0; background: var(--card); font-we
 .fc p { font-size: 13.5px; color: var(--mut); margin: 6px 0 0; line-height: 1.5; }
 
 /* estratti */
-.drop { border: 1.5px dashed var(--line2); border-radius: 20px; padding: 18px 22px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; background: #FBF7EF; transition: border-color .2s, background .2s; }
+.drop { border: 1.5px dashed var(--line2); border-radius: 18px; padding: 12px 16px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; background: #FBF7EF; transition: border-color .2s, background .2s; }
 .drop.over { border-color: var(--acc); background: var(--acc-soft); }
-.drop .scene { width: 58px; height: 58px; position: relative; perspective: 600px; background: var(--soft); border-radius: 15px; overflow: hidden; flex: none; }
+.drop .scene { width: 46px; height: 46px; position: relative; perspective: 600px; background: var(--soft); border-radius: 15px; overflow: hidden; flex: none; }
 .sheet { position: absolute; left: 14px; top: 10px; width: 30px; height: 38px; border-radius: 5px; background: var(--card); border: 1px solid #E2D8C4; box-shadow: 0 8px 16px -8px rgba(74,56,24,.35); animation: sheet 3.6s cubic-bezier(.45,0,.55,1) infinite; }
 .sheet::after { content: ""; position: absolute; left: 6px; right: 6px; top: 9px; height: 2px; background: #D9CFBB; box-shadow: 0 6px 0 #D9CFBB, 0 12px 0 var(--acc); }
 .sheet:nth-child(2) { animation-delay: -1.2s; } .sheet:nth-child(3) { animation-delay: -2.4s; }
 @keyframes sheet { 0% { transform: translate3d(0,14px,0) rotateX(40deg) rotateZ(-8deg); opacity: 0; } 25% { opacity: 1; } 60% { transform: translate3d(0,-8px,30px) rotateX(10deg) rotateZ(4deg); } 100% { transform: translate3d(0,-30px,0); opacity: 0; } }
+/* Estratti: lista movimenti */
+.etabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 0 22px 2px; border-bottom: 1px solid var(--line); }
+.etabs::-webkit-scrollbar { display: none; }
+.etabs button { border: 0; background: none; padding: 10px 12px 12px; font-weight: 600; color: var(--mut); cursor: pointer; white-space: nowrap; position: relative; display: inline-flex; align-items: center; gap: 7px; }
+.etabs button:hover { color: var(--ink); }
+.etabs button .n { font-size: 11.5px; font-weight: 700; background: var(--soft); color: var(--mut); border-radius: 999px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+.etabs button[aria-pressed="true"] { color: var(--ink); }
+.etabs button[aria-pressed="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2.5px; border-radius: 2px; background: var(--acc); }
+.etabs button[aria-pressed="true"] .n { background: var(--acc-soft); color: var(--acc2); }
+.ebar { display: flex; align-items: center; gap: 12px; padding: 12px 22px; background: #FBF7EF; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.ebar .tx { color: var(--ink2); font-size: 13px; }
+.ebar .tx b { color: var(--ink); }
+.eday { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 22px 6px; font-size: 12px; font-weight: 700; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; }
+.eday span:last-child { text-transform: none; letter-spacing: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.erow { display: grid; grid-template-columns: auto 36px minmax(0, 1fr) auto auto auto; align-items: center; gap: 12px; padding: 9px 22px; transition: background .15s; }
+.erow:hover { background: #FBF7EF; }
+.erow.sel { background: var(--acc-soft); }
+.erow input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--acc); cursor: pointer; margin: 0; }
+.erow .eav { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--soft); color: var(--mut); }
+.erow .enm { min-width: 0; }
+.erow .enm b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.erow .enm small { display: block; color: var(--mut); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.erow .eimp { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; min-width: 78px; font-family: var(--disp); font-size: 15px; }
+.erow .eact { display: flex; gap: 4px; justify-content: flex-end; min-width: 76px; }
+.erow .eact .btn.ico { width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 10px; }
+.erow .eact .btn.add { background: var(--acc-soft); color: var(--acc); }
+.erow .eact .btn.add:hover { background: var(--acc); color: #fff; filter: none; }
+.erow .eact .btn.no { background: none; color: var(--dim); }
+.erow .eact .btn.no:hover { background: var(--soft); color: var(--ink); filter: none; }
+.ecat { appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239C9381' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 10px center; border-radius: 999px; padding: 6px 28px 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; width: 172px; text-overflow: ellipsis; }
+.ecat:hover, .ecat:focus { border-color: var(--acc-mid); outline: none; }
+.ecat.vuota { border-style: dashed; color: var(--warn); background-color: var(--warn-soft); border-color: transparent; }
+.erow .badge { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) { .erow { grid-template-columns: auto 36px minmax(0, 1fr) auto auto; } .erow .einfo { grid-column: 3 / -1; grid-row: 2; justify-self: start; } }
 .acct { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 9px 13px; }
 .acct b { display: block; font-size: 13px; } .acct span { font-size: 12px; color: var(--mut); }
 
@@ -1111,7 +1145,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   }
 
   // ============================= ESTRATTI =============================
-  const TABS_E = [["mancante", "Da aggiungere"], ["cartaMov", "Carta di credito"], ["doppione", "Da controllare"], ["abbinata", "Già in Spiccio"], ["fissa", "Spese fisse"], ["altro", "Giroconti e commissioni"], ["entrata", "Entrate"], ["ignorato", "Ignorati"]];
+  const TABS_E = [["mancante", "Da aggiungere"], ["cartaMov", "Carta di credito"], ["doppione", "Da controllare"], ["abbinata", "Già in Spiccio"], ["fissa", "Spese fisse"], ["altro", "Giroconti e banca"], ["entrata", "Entrate"], ["ignorato", "Ignorati"]];
   function renderEstratti() {
     const re = riepilogoE(), conti = Object.entries(E.conti);
     const drop = `<section class="drop ${anim()}" id="drop">
@@ -1137,7 +1171,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     ].map(([k, v, s, c]) => `<section class="card tilt kpi s3 pad-s ${anim()}"><div class="k">${k}</div><div class="v ${c === "acc" ? "" : c}" ${c === "acc" ? 'style="color:var(--acc)"' : ""}>${v}</div><div class="s">${s}</div></section>`).join("");
 
     const n = { cartaMov: re.cartaMov.length, mancante: re.mancante.length, doppione: re.doppione.length, abbinata: re.abbinata.length, fissa: re.fissa.length, altro: re.giroconto.length + re.commissione.length + re.carta.length, entrata: re.entrata.length, ignorato: re.ignorato.length };
-    const seg = `<div class="seg" style="flex-wrap:wrap">${TABS_E.filter(([k]) => k !== "cartaMov" || n.cartaMov).map(([k, l]) => `<button data-act="eTab" data-v="${k}" aria-pressed="${F.eTab === k}">${l} · ${n[k]}</button>`).join("")}</div>`;
+    const seg = `<div class="etabs" role="tablist">${TABS_E.filter(([k]) => n[k] || k === "mancante" || k === F.eTab).map(([k, l]) => `<button data-act="eTab" data-v="${k}" aria-pressed="${F.eTab === k}">${l}<span class="n">${n[k]}</span></button>`).join("")}</div>`;
 
     // colonna destra
     const ab = abbonamenti();
@@ -1148,8 +1182,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     const comm = re.commissione.filter(m => m.data.startsWith(anno));
 
     return `<div class="grid"><div class="s12">${drop}</div>${kpi}
-      <section class="card s8 ${anim()}" style="padding:20px 0 6px">
-        <div style="display:flex;gap:12px;align-items:center;padding:0 22px 14px;flex-wrap:wrap">${seg}<span style="flex:1"></span><span id="ebulk"></span></div>
+      <section class="card s8 ${anim()}" style="padding:14px 0 8px;overflow:hidden">
+        ${seg}<div id="ebulk"></div>
         <div id="etbl"></div>
       </section>
       <div class="s4" style="display:flex;flex-direction:column;gap:20px">
@@ -1193,18 +1227,43 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       return "";
     };
     const sel = F.eTab === "mancante";
-    $("#etbl").innerHTML = v.length ? `<div style="overflow-x:auto"><table class="t" style="min-width:680px">
-      <thead><tr>${sel ? `<th class="nos" style="padding-left:22px"><input type="checkbox" id="eck-all" ${v.every(m => F.eSel.has(m.id)) ? "checked" : ""} aria-label="Seleziona tutto"></th>` : ""}<th class="nos" style="${sel ? "" : "padding-left:22px"}">Data</th><th class="nos">Come lo scrive la banca</th><th class="nos">${F.eTab === "mancante" || F.eTab === "cartaMov" ? "Categoria" : "In Spiccio"}</th><th class="nos r">Importo</th><th class="nos r" style="padding-right:22px"></th></tr></thead>
-      <tbody>${v.slice(0, 400).map(m => `<tr class="${F.eSel.has(m.id) ? "sel" : ""}">${sel ? `<td style="padding-left:22px"><input type="checkbox" data-eck="${m.id}" ${F.eSel.has(m.id) ? "checked" : ""} aria-label="Seleziona"></td>` : ""}
-        <td class="dt" style="${sel ? "" : "padding-left:22px"}">${dDay(new Date(m.data))}</td>
-        <td class="nt"><span class="a" style="cursor:default">${esc(pulisci(m.desc))}</span><span class="raw">${esc(m.conto)} · ${esc(m.desc)}</span></td>
-        <td>${info(m)}</td>
-        <td class="r imp ${m.importo > 0 ? "pos" : ""}">${m.importo > 0 ? "+" : ""}${M(m.importo)}</td>
-        <td class="r" style="padding-right:22px;white-space:nowrap">${azione(m)}</td></tr>`).join("")}</tbody></table></div>
-      ${v.length > 400 ? `<p class="note" style="padding:0 22px">Ne vedi 400 su ${v.length}.</p>` : ""}`
-      : `<div class="empty">${F.eTab === "mancante" ? "Tutto quello che c'è negli estratti è già in Spiccio. 🎉" : "Niente qui."}</div>`;
+    const tipoMov = m => { const d = m.desc; return /POS|APPLE PAY|CARTA \*/i.test(d) ? "Carta" : /PRELIEV/i.test(d) ? "Prelievo" : /SDD|ADDEBITO DIRETTO|ADDEB\. ?DIR|RID/i.test(d) ? "Addebito diretto" : /BONIFIC|BON\.|SEPA CT/i.test(d) ? "Bonifico" : m.cc ? "Carta di credito" : ""; };
+    const avatar = m => { const r = a.get(m.id), cid = F.eCat[m.id] || (r.tipo === "abbinata" ? r.spesa.cat : "") || (m.cat && !m.cat.startsWith("_") ? m.cat : "") || K.suggerisci(pulisci(m.desc))?.cat || ""; const c = S.categories.find(x => x.id === cid);
+      if (m.importo > 0) return `<span class="eav" style="background:var(--ok-soft);color:var(--ok)">${ic("download", 17)}</span>`;
+      if (r.tipo === "giroconto") return `<span class="eav">${ic("swap", 17)}</span>`;
+      if (r.tipo === "carta") return `<span class="eav">${ic("card", 17)}</span>`;
+      if (r.tipo === "commissione") return `<span class="eav" style="background:var(--warn-soft);color:var(--warn)">${ic("receipt", 17)}</span>`;
+      return c ? `<span class="eav" style="background:color-mix(in srgb, ${colCat(c.id)} 14%, transparent);color:${colCat(c.id)}">${ic(c.icon || "tag", 17)}</span>` : `<span class="eav">${ic("tag", 17)}</span>`; };
+    const catSel2 = m => { const s0 = F.eCat[m.id] || (m.cat && !m.cat.startsWith("_") ? m.cat : "") || K.suggerisci(pulisci(m.desc))?.cat || K.suggerisci(m.desc)?.cat || ""; return `<select class="ecat${s0 ? "" : " vuota"}" data-ecat="${m.id}" aria-label="Categoria"><option value="">Scegli categoria</option>${S.categories.map(c => `<option value="${c.id}"${c.id === s0 ? " selected" : ""}>${esc(c.nome)}</option>`).join("")}</select>`; };
+    const info2 = m => { const r = a.get(m.id); return r.tipo === "mancante" || r.tipo === "cartaMov" ? catSel2(m) : info(m); };
+    const azione2 = m => {
+      const r = a.get(m.id);
+      if (F.eTab === "doppione") return `<button class="btn sm soft" data-act="edit" data-id="${r.doppione.id}">Apri</button>`;
+      if (r.tipo === "mancante") return `<button class="btn ico add" data-act="eAdd" data-id="${m.id}" title="Aggiungi a Spiccio" aria-label="Aggiungi">${ic("plus", 17)}</button><button class="btn ico no" data-act="eIgn" data-id="${m.id}" title="Ignora" aria-label="Ignora">${ic("close", 16)}</button>`;
+      if (r.tipo === "commissione" || r.tipo === "giroconto" || r.tipo === "carta") return `<button class="btn ico no" data-act="eAdd" data-id="${m.id}" title="Aggiungi comunque come spesa" aria-label="Aggiungi comunque">${ic("plus", 16)}</button>`;
+      if (r.tipo === "ignorato") return `<button class="btn sm ghost" data-act="eRip" data-id="${m.id}">Ripristina</button>`;
+      return "";
+    };
+    const GG = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
+    const vis = v.slice(0, 400), gruppi = [];
+    for (const m of vis) { const k = m.data.slice(0, 10); if (!gruppi.length || gruppi.at(-1).k !== k) gruppi.push({ k, d: new Date(m.data), mov: [] }); gruppi.at(-1).mov.push(m); }
+    const riga = m => { const t = tipoMov(m); return `<div class="erow ${F.eSel.has(m.id) ? "sel" : ""}">${sel ? `<input type="checkbox" data-eck="${m.id}" ${F.eSel.has(m.id) ? "checked" : ""} aria-label="Seleziona">` : "<span></span>"}
+        ${avatar(m)}
+        <div class="enm" title="${esc(m.desc)}"><b>${esc(pulisci(m.desc))}</b><small>${[t, m.conto].filter(Boolean).map(esc).join(" · ")}</small></div>
+        <div class="einfo">${info2(m)}</div>
+        <div class="eimp ${m.importo > 0 ? "pos" : ""}">${m.importo > 0 ? "+" : "−"}${M(Math.abs(m.importo)).replace(/^-/, "")}</div>
+        <div class="eact">${azione2(m)}</div></div>`; };
+    $("#etbl").innerHTML = v.length ? gruppi.map(g => `<div class="eday"><span>${GG[g.d.getDay()]} ${g.d.getDate()} ${MESI[g.d.getMonth()].slice(0, 3)}${g.d.getFullYear() !== new Date().getFullYear() ? " " + g.d.getFullYear() : ""}</span><span>${plural(g.mov.length, "movimento", "movimenti")} · ${M(Math.abs(somma(g.mov, m => m.importo)))}</span></div>${g.mov.map(riga).join("")}`).join("")
+      + (v.length > 400 ? `<p class="note" style="padding:8px 22px">Ne vedi 400 su ${v.length}.</p>` : "")
+      : `<div class="empty" style="padding:40px 22px">${F.eTab === "mancante" ? "Tutto quello che c'è negli estratti è già in Spiccio. 🎉" : "Niente qui."}</div>`;
     const b = $("#ebulk");
-    if (b) b.innerHTML = sel && v.length ? `<button class="btn sm soft" data-act="eAddAll">${F.eSel.size ? `Aggiungi le ${F.eSel.size} selezionate` : `Aggiungi tutte e ${v.length}`}</button>` : "";
+    if (b) {
+      const senzaCat = sel ? v.filter(m => !(F.eCat[m.id] || K.suggerisci(pulisci(m.desc))?.cat || K.suggerisci(m.desc)?.cat)).length : 0;
+      const quanti = F.eSel.size || v.length, totSel = Math.abs(somma(F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, m => m.importo));
+      b.innerHTML = sel && v.length ? `<div class="ebar"><input type="checkbox" id="eck-all" style="width:17px;height:17px;accent-color:var(--acc);margin:0;cursor:pointer" ${v.every(m => F.eSel.has(m.id)) ? "checked" : ""} aria-label="Seleziona tutto">
+        <span class="tx">${F.eSel.size ? `<b>${F.eSel.size} selezionate</b> · ${M(totSel)}` : `<b>${v.length} spese</b> da aggiungere · ${M(totSel)}`}${senzaCat ? ` · <span style="color:var(--warn);font-weight:600">${senzaCat} senza categoria</span>` : ""}</span>
+        <span style="flex:1"></span><button class="btn sm pri" data-act="eAddAll">${ic("plus", 15)} ${F.eSel.size ? `Aggiungi le ${quanti}` : `Aggiungi tutte`}</button></div>` : "";
+    }
   }
   function bindEstratti() {
     const d = $("#drop"), fi = $("#gfile");
@@ -1220,11 +1279,12 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       const t = e.target;
       if (t.dataset.ecat) {
         F.eCat[t.dataset.ecat] = t.value;
+        t.classList.toggle("vuota", !t.value);
         const m = E.mov.find(x => x.id === t.dataset.ecat);
         if (m && F.eTab === "cartaMov" && t.value) { m.cat = t.value; E._rev = (E._rev || 0) + 1; saveE(); commit(S => K.impara(pulisci(m.desc), t.value, null, null), { after: null }); }
         return;
       }
-      if (t.dataset.eck) { t.checked ? F.eSel.add(t.dataset.eck) : F.eSel.delete(t.dataset.eck); t.closest("tr").classList.toggle("sel", t.checked); renderTabE(); return; }
+      if (t.dataset.eck) { t.checked ? F.eSel.add(t.dataset.eck) : F.eSel.delete(t.dataset.eck); renderTabE(); return; }
       if (t.id === "eck-all") { movDellaTab().forEach(m => t.checked ? F.eSel.add(m.id) : F.eSel.delete(m.id)); renderTabE(); }
     };
     renderTabE();
@@ -2222,7 +2282,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     anniCat: d => { F.anniCat = d.v && F.anniCat !== d.v ? d.v : null; animate = false; render(); if (F.anniCat) setTimeout(() => $("#anni-det")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); },
     categorizza: () => modaleCategorizza(),
     perClaude: async () => { const txt = riepilogoPerClaude(); try { await navigator.clipboard.writeText(txt); toast("Riepilogo copiato", "Incollalo nella chat con Claude: contiene solo totali, niente movimenti né numeri di conto.", "ok"); } catch (e) { modal("Riepilogo per Claude", `<textarea class="inp" style="width:100%;height:50vh;font:12px ui-monospace,monospace">${esc(txt)}</textarea>`, `<button class="btn pri" data-x>Chiudi</button>`); } },
-    eTab: d => { F.eTab = d.v; F.eSel.clear(); $$(".seg button[data-act=eTab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); renderTabE(); },
+    eTab: d => { F.eTab = d.v; F.eSel.clear(); $$("button[data-act=eTab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); renderTabE(); },
     eAdd: d => { const m = E.mov.find(x => x.id === d.id); if (m) modaleSpesa({ mov: m }); },
     eAddAll: () => { const ids = F.eSel.size ? [...F.eSel] : movDellaTab().map(m => m.id); aggiungiMov(ids); },
     eIgn: d => { const m = E.mov.find(x => x.id === d.id); if (m) { m.stato = "ignorato"; E._rev = (E._rev || 0) + 1; saveE(); animate = false; render(); } },
