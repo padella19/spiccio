@@ -88,7 +88,7 @@ with sync_playwright() as p:
     riga = next((l for l in r["riep"].splitlines() if l.startswith("2026 |")), "")
     check("riepilogo: media uscite al mese", "518 €/mese" in riga, True)
     print("\n" + r["riep"])
-    for v in ("oggi", "anni", "estratti"):
+    for v in ("oggi", "anni", "estratti", "stipendio", "obiettivi", "controllo", "budget"):
         pg.goto(URL + f"?t={v}#{v}"); pg.wait_for_timeout(1200)
         pg.screenshot(path=os.path.join(tempfile.gettempdir(), f"verifica_{v}.png"), full_page=True)
     b.close()
