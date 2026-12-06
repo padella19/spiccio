@@ -1681,7 +1681,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     return `<div class="grid">
       <div class="s12 ${anim()}" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${sel}<span style="flex:1"></span>
         ${nocat ? `<button class="btn soft" data-act="categorizza">${ic("tag", 16)} ${plural(nocatN, "uscita", "uscite")} da categorizzare · ${M0(nocat.tot)}</button>` : ""}
-        <button class="btn" data-act="perClaude" title="Copia un riepilogo senza dati personali da incollare in chat">${ic("copy", 16)} Riepilogo per Claude</button></div>
+        <button class="btn" data-act="perClaude" title="Copia un riepilogo senza dati personali da incollare in chat">${ic("copy", 16)} Copia riepilogo</button><button class="btn pri" data-act="chiediClaude" title="Apre una nuova chat di Claude con il riepilogo già scritto (solo totali)">${ic("star", 16)} Chiedi a Claude</button></div>
       ${kpi}
       <section class="card s12 ${anim()}"><h2>Entrate e uscite anno per anno <span class="r">quanto ti è rimasto in tasca</span></h2><p class="lead">Sopra ogni anno: quanto ti è rimasto dello stipendio, senza contare le entrate extra.${anni.length > 1 ? "" : " Carica altri anni per vedere il confronto."}</p>
         <div class="chart" data-chart="anni" style="height:300px"></div></section>
@@ -2403,6 +2403,13 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     anno: d => { F.anno = d.v; F.anniCat = null; animate = false; render(); },
     anniCat: d => { F.anniCat = d.v && F.anniCat !== d.v ? d.v : null; animate = false; render(); if (F.anniCat) setTimeout(() => $("#anni-det")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); },
     categorizza: () => modaleCategorizza(),
+    chiediClaude: async () => {
+      const txt = riepilogoPerClaude();
+      try { await navigator.clipboard.writeText(txt); } catch (e) {}
+      const url = "https://claude.ai/new?q=" + encodeURIComponent(txt);
+      window.open(url.length < 14000 ? url : "https://claude.ai/new", "_blank", "noopener");
+      toast("Apro Claude", url.length < 14000 ? "Trovi il riepilogo già scritto: premi invio. È anche negli appunti, se serve." : "Il riepilogo è lungo: incollalo con Ctrl+V nella chat che si apre.", "ok");
+    },
     perClaude: async () => { const txt = riepilogoPerClaude(); try { await navigator.clipboard.writeText(txt); toast("Riepilogo copiato", "Incollalo nella chat con Claude: contiene solo totali, niente movimenti né numeri di conto.", "ok"); } catch (e) { modal("Riepilogo per Claude", `<textarea class="inp" style="width:100%;height:50vh;font:12px ui-monospace,monospace">${esc(txt)}</textarea>`, `<button class="btn pri" data-x>Chiudi</button>`); } },
     eTab: d => { F.eTab = d.v; F.eSel.clear(); $$("button[data-act=eTab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); renderTabE(); },
     eAdd1: d => { const m = E.mov.find(x => x.id === d.id); if (!m) return; if (catAuto(m).cat) aggiungiMov([m.id]); else modaleSpesa({ mov: m }); },
