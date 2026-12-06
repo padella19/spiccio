@@ -43,12 +43,13 @@ spese = [  # spese segnate a mano in Spiccio
     ("2026-09-20", 30, "aperitivo", "Twain", "Carta principale"),
     ("2026-09-25", 2.5, "bar", "caffè cortese", "Carta principale"),
     ("2026-09-28", 10, "bar", "colazione", "Contanti"),
+    ("2026-10-03", 4, "bar", "caffè senza metodo", ""),       # senza metodo e senza movimento in banca: contanti, va contata
     ("2026-11-25", 15.4, "sigarette", "tabacchi", "Carta principale"),
 ]
 
 ATTESI = {
     "cicli": ["2026-09", "2026-10"],
-    "stipendi": 4000, "extra": 300, "uscite": 1332, "risparmio": 200,
+    "stipendi": 4000, "extra": 0, "uscite": 1036, "risparmio": 200,  # i 300 di rimborso trasferta riducono le uscite
     "oggi_speso": 70.40, "oggi_stipendio": 2000,
 }
 
@@ -85,7 +86,7 @@ with sync_playwright() as p:
     check("Oggi: già speso", r["speso"], ATTESI["oggi_speso"])
     check("Oggi: stipendio", r["stipOggi"], ATTESI["oggi_stipendio"])
     riga = next((l for l in r["riep"].splitlines() if l.startswith("2026 |")), "")
-    check("riepilogo: media uscite al mese", "666 €/mese" in riga, True)
+    check("riepilogo: media uscite al mese", "518 €/mese" in riga, True)
     print("\n" + r["riep"])
     for v in ("oggi", "anni", "estratti"):
         pg.goto(URL + f"?t={v}#{v}"); pg.wait_for_timeout(1200)

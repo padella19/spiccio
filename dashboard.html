@@ -1520,7 +1520,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   const RX_STIP = /stipendio|emolument|retribuz|salary|cedolino|paga |accredito competenze/i;
   const RX_CARTA = /saldo (estratto )?carta|addebito (estratto conto )?carta di credito|american express|\bamex\b|\bnexi\b|estratto conto carta|addebito carta credito/i;
   const RX_PREL = /prelievo|prelev|\bprel\.|withdrawal|cash advance/i;
-  const VIRT = { _contanti: "Prelievi in contanti", _fisse: "Spese fisse e rate", _banca: "Costi della banca", _revolut: "Ricariche Revolut e Satispay", _carta: "Carta di credito (in blocco)", _nocat: "Da categorizzare" };
+  const VIRT = { _rimborsi: "Rimborsi ricevuti", _contanti: "Prelievi in contanti", _fisse: "Spese fisse e rate", _banca: "Costi della banca", _revolut: "Ricariche Revolut e Satispay", _carta: "Carta di credito (in blocco)", _nocat: "Da categorizzare" };
   const nomeCat = id => VIRT[id] || K.catNome(id);
   const colCat2 = id => id === "_nocat" ? "var(--dim)" : id === "_fisse" ? "var(--ink2)" : id in VIRT ? "var(--s8)" : colCat(id);
   const ym = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}`;
@@ -1533,6 +1533,8 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   const fineCiclo = k => new Date(+k.slice(0, 4), +k.slice(5), giornoPaga());
   // lo stipendio che arriva qualche giorno prima (weekend, festivi) appartiene al mese che apre
   const cicloStip = d => { const x = new Date(d); x.setDate(x.getDate() + 5); return cicloDi(x); };
+  // soldi che ti restituiscono (la tua parte di vacanze, cene, regali, trasferte): riducono le spese, non sono entrate
+  const RX_RIMB = /rimbors|restitu|\bsaldo\b|\bquota\b|vacanz|viaggio|regalo|\bcena\b|pranzo|aperitiv|\bspes[ae]\b|tua parte|\bmet[àa]\b|bigliett|\bvolo\b|hotel|bollett|\bdivis/i;
   const RX_PAC = /\bpac\b|piano di accumulo|black ?rock|ishares|vanguard|fondo invest|moneyfarm|scalable|trade republic|directa/i;
   // spesa di Spiccio pagata dal conto in banca (quindi già negli estratti)
   const dalConto = x => { const mt = String(x.metodo || "").toLowerCase(), m0 = String(S.settings.metodi?.[0] || "").toLowerCase();
@@ -1552,7 +1554,12 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     for (const m of movs) {
       const r = a.get(m.id); if (!r || r.tipo === "ignorato" || m.cat === "_skip") continue;
       const d = new Date(m.data), imp = Math.abs(m.importo), nome = pulisci(m.desc), k = cicloDi(d);
-      if (m.importo > 0) { if (r.tipo !== "giroconto") { const st = RX_STIP.test(m.desc); out.push({ d, k: st ? cicloStip(d) : k, imp, tipo: "entrata", grp: st ? "Stipendio" : "Extra", nome }); } continue; }
+      if (m.importo > 0) {
+        if (r.tipo === "giroconto") continue;
+        const st = RX_STIP.test(m.desc);
+        if (!st && RX_RIMB.test(m.desc)) { out.push({ d, k, imp: -imp, tipo: "uscita", cat: "_rimborsi", nome, rimborso: true }); continue; }
+        out.push({ d, k: st ? cicloStip(d) : k, imp, tipo: "entrata", grp: st ? "Stipendio" : "Extra", nome }); continue;
+      }
       if (r.tipo === "abbinata") { out.push({ d, k, imp, tipo: "uscita", cat: r.spesa.cat, sub: r.spesa.sub, nome: r.spesa.nota || nome }); continue; }
       if (r.tipo === "fissa") {
         if (r.fissa.pac || RX_PAC.test(r.fissa.nome) || RX_PAC.test(m.desc)) out.push({ d, k, imp, tipo: "risparmio", nome: r.fissa.nome });
@@ -1571,9 +1578,10 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       if (!m.cat && !m.cc) { const x = prestaCat(d, imp); if (x) cat = x.cat; }
       out.push({ d, k, imp, tipo: "uscita", cat, sub: m.cat === "_fisse" ? nome : null, nome, mov: m });
     }
-    // da Spiccio solo le spese pagate fuori dal conto (contanti, Revolut…): quelle col conto le prende dalla banca
+    // da Spiccio le spese che la banca non ha: contanti, Revolut, o col conto ma senza movimento corrispondente
+    // (quelle col conto già abbinate o vicine a un movimento sono già contate dalla banca)
     for (const x of S.spese) {
-      if (usate.has(x.id) || x.daEstratto || x.importo <= 0 || dalConto(x)) continue;
+      if (usate.has(x.id) || x.daEstratto || x.importo <= 0) continue;
       const d = new Date(x.ts);
       out.push({ d, k: cicloDi(d), imp: K.netto(x), tipo: "uscita", cat: x.cat, sub: x.sub, nome: x.nota || K.catNome(x.cat), spiccio: true });
     }
@@ -1605,7 +1613,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   function perCat(voci) {
     const o = {};
     for (const v of voci) if (v.tipo === "uscita") o[v.cat] = (o[v.cat] || 0) + v.imp;
-    return Object.entries(o).map(([cat, tot]) => ({ cat, tot })).filter(x => Math.abs(x.tot) > 0.5).sort((a, b) => b.tot - a.tot);
+    return Object.entries(o).map(([cat, tot]) => ({ cat, tot })).filter(x => x.tot > 0.5).sort((a, b) => b.tot - a.tot);
   }
 
   function renderAnni() {
@@ -1628,6 +1636,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       ["Periodo", nM >= 11.5 ? plural(Math.round(nM / 12 * 10) / 10, "anno", "anni").replace(".", ",") : plural(Math.round(nM), "mese", "mesi"), R.sel.length ? `${fl.parziale ? "dati parziali · " : ""}mesi interi dal ${giornoPaga()} al ${giornoPaga() - 1} · ${etichettaCiclo(R.sel[0]).split(" – ")[0]} – ${etichettaCiclo(R.sel.at(-1)).split(" – ")[1]}` : dalAl, ""],
     ].map(([k, v, s, c]) => `<section class="card tilt kpi s3 pad-s ${anim()}"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></section>`).join("");
 
+    const rimb = -somma(V.filter(v => v.cat === "_rimborsi"), v => v.imp);
     const cats = perCat(V), totU = somma(cats, x => x.tot) || 1, nocat = cats.find(x => x.cat === "_nocat");
     const nocatN = V.filter(v => v.cat === "_nocat").length;
     const dove = cats.map(x => `<div class="pb click" data-act="anniCat" data-v="${x.cat}" style="cursor:pointer" ${tip(`<b>${esc(nomeCat(x.cat))}</b><br>${M(x.tot)} · ${Math.round(x.tot / totU * 100)}% delle uscite<br>${M(x.tot / nM)} al mese`)}>
@@ -1666,7 +1675,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       }).join("")}</tbody></table></div>` : "";
 
     // abitudini
-    const es = {}; V.filter(v => v.tipo === "uscita" && v.cat !== "_fisse" && v.cat !== "_banca" && v.cat !== "_revolut").forEach(v => { const k = (v.nome || "").toLowerCase().trim(); if (!k) return; es[k] = es[k] || { nome: v.nome, n: 0, t: 0 }; es[k].n++; es[k].t += v.imp; });
+    const es = {}; V.filter(v => v.tipo === "uscita" && v.imp > 0 && v.cat !== "_fisse" && v.cat !== "_banca" && v.cat !== "_revolut").forEach(v => { const k = (v.nome || "").toLowerCase().trim(); if (!k) return; es[k] = es[k] || { nome: v.nome, n: 0, t: 0 }; es[k].n++; es[k].t += v.imp; });
     const topEs = Object.values(es).sort((a, b) => b.t - a.t).slice(0, 8);
     const piccole = V.filter(v => v.tipo === "uscita" && v.imp > 0 && v.imp < 10 && v.cat !== "_banca");
     const ab = abbonamenti(), abAnno = somma(ab.filter(x => x.nota !== "fissa" || true), x => x.importo) * 12;
@@ -1686,7 +1695,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       <section class="card s12 ${anim()}"><h2>Entrate e uscite anno per anno <span class="r">quanto ti è rimasto in tasca</span></h2><p class="lead">Sopra ogni anno: quanto ti è rimasto dello stipendio, senza contare le entrate extra.${anni.length > 1 ? "" : " Carica altri anni per vedere il confronto."}</p>
         <div class="chart" data-chart="anni" style="height:300px"></div></section>
       ${sugg.length ? `<div class="s12 ${anim()}"><h2 class="disp" style="margin:6px 0 0;font-size:17px">Cosa ti suggerisco</h2></div>${suggH}` : ""}
-      <section class="card s7 ${anim()}"><h2>Dove sono finiti i soldi <span class="r">${F.anno === "tutto" ? "tutto il periodo" : F.anno === "12" ? "ultimi 12 mesi" : F.anno} · clic per il dettaglio</span></h2><p class="lead">Uscite per categoria, con le spese fisse e i costi della banca.</p>${dove}</section>
+      <section class="card s7 ${anim()}"><h2>Dove sono finiti i soldi <span class="r">${F.anno === "tutto" ? "tutto il periodo" : F.anno === "12" ? "ultimi 12 mesi" : F.anno} · clic per il dettaglio</span></h2><p class="lead">Uscite per categoria, con le spese fisse e i costi della banca.</p>${dove}${rimb > 0.5 ? `<div class="kvl" style="margin-top:12px;color:var(--ok)"><span>Rimborsi ricevuti (vacanze, cene, trasferte): già tolti dalle uscite</span><span>−${M0(rimb)}</span></div>` : ""}</section>
       <section class="card s5 ${anim()}"><h2>Come cambia la spesa <span class="r">mese per mese</span></h2><p class="lead">Barre: uscite del mese. Linea: media degli ultimi 12 mesi.</p><div class="chart" data-chart="mesiSt" style="height:300px"></div></section>
       ${det}
       ${extH}
