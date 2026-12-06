@@ -123,8 +123,10 @@
   const dk = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const dm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
   const r2 = v => Math.round(v * 100) / 100;
-  const eur = v => (v < 0 ? "−" : "") + Math.abs(r2(v)).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
-  const eur0 = v => (v < 0 ? "−" : "") + Math.round(Math.abs(v)).toLocaleString("it-IT") + " €";
+  // formato italiano sempre con il punto delle migliaia (anche a 4 cifre: 1.097 €)
+  const grp = (n, dec) => { const [i, d] = n.toFixed(dec).split("."); return i.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (d ? "," + d : ""); };
+  const eur = v => (v < 0 ? "−" : "") + grp(Math.abs(r2(v)), 2) + " €";
+  const eur0 = v => (v < 0 ? "−" : "") + grp(Math.round(Math.abs(v)), 0) + " €";
   const num = v => String(r2(v)).replace(".", ",");
   const somma = (arr, f = x => x.importo) => arr.reduce((a, x) => a + (f(x) || 0), 0);
   const uid = p => p + "_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

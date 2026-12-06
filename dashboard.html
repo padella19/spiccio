@@ -865,8 +865,45 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   }
 
   // =============================== OGGI ===============================
+
+  // ---------------- OGGI = SPICCIO + ESTRATTI ----------------
+  // Le spese del mese in corso: quelle di Spiccio più i movimenti degli estratti non ancora in Spiccio
+  // (senza doppioni). Lo stipendio è quello vero arrivato sul conto, se c'è.
+  let _kv = null, _kvKey = "";
+  function KV() {
+    const key = E.mov.length + "|" + (E._rev || 0) + "|" + S.spese.length + "|" + (S.meta.updatedAt || "") + "|" + Object.keys(F.eCat || {}).length;
+    if (_kv && _kvKey === key) return _kv;
+    if (!E.mov.length) { _kv = K; _kvKey = key; _kv.extra = { tot: 0, n: 0, al: null }; return K; }
+    const a = abbina(), da = new Date(); da.setDate(da.getDate() - 75);
+    const usate = new Set(); for (const m of E.mov) { const r = a.get(m.id); if (r?.tipo === "abbinata") usate.add(r.spesa.id); }
+    const pool = S.spese.filter(x => x.importo > 0 && !usate.has(x.id) && dalConto(x));
+    const virt = [];
+    for (const m of E.mov.slice().sort((x, y) => x.data < y.data ? -1 : 1)) {
+      const r = a.get(m.id), d = new Date(m.data);
+      if (!r || !(r.tipo === "mancante" || r.tipo === "cartaMov") || d < da || m.importo >= 0) continue;
+      const imp = Math.abs(m.importo);
+      const gem = pool.find(x => !usate.has(x.id) && Math.abs(x.importo - imp) <= Math.max(.5, imp * .03) && Math.abs(giorni(x.ts, d)) <= 7);
+      if (gem) { usate.add(gem.id); continue; }
+      virt.push({ id: "v_" + m.id, ts: d.toISOString(), importo: imp, cat: catAuto(m).cat || "_estratto", nota: pulisci(m.desc), metodo: m.conto, virtuale: true });
+    }
+    const stipendi = { ...S.stipendi }, perCiclo = {};
+    for (const m of E.mov) if (m.importo > 0 && RX_STIP.test(m.desc) && a.get(m.id)?.tipo === "entrata") { const k = cicloStip(new Date(m.data)); perCiclo[k] = (perCiclo[k] || 0) + m.importo; }
+    const ultimo = Object.keys(perCiclo).sort().at(-1);
+    for (let i = 0; i < 3; i++) {
+      const d = new Date(); d.setMonth(d.getMonth() - i);
+      const ck = K.cicloKey(d), k = ck.slice(0, 7);
+      if (stipendi[ck] === undefined) { if (perCiclo[k]) stipendi[ck] = r2(perCiclo[k]); else if (i === 0 && ultimo) stipendi[ck] = r2(perCiclo[ultimo]); }
+    }
+    const KO = Core.make({ ...S, spese: [...S.spese, ...virt], stipendi });
+    const [s0, e0] = K.periodRange("mese");
+    const qui = virt.filter(x => { const t = new Date(x.ts); return t >= s0 && t < e0; });
+    const dm = E.mov.filter(m => !m.cc).reduce((mx, m) => m.data > mx ? m.data : mx, "");
+    KO.extra = { tot: somma(qui, x => x.importo), n: qui.length, al: dm ? new Date(dm) : null, stipVero: stipendi[K.cicloKey()] !== undefined && S.stipendi[K.cicloKey()] === undefined };
+    _kv = KO; _kvKey = key;
+    return KO;
+  }
   function renderOggi() {
-    const q = K.quadroMese(), p = K.patrimonio(), w = K.settimana();
+    const KO = KV(), q = KO.quadroMese(), p = K.patrimonio(), w = KO.settimana(), X = KO.extra || {};
     const ritmo = q.speso / q.ggPassati, ritmoBudget = q.disponibile / q.ggTot;
     const hero = `<section class="card tilt hero s8 stretch ${anim()}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap">
@@ -874,6 +911,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
           <div class="mut" style="font-weight:600">Questo mese chiudi a</div>
           <div class="big ${q.esito >= 0 ? "pos" : "neg"}">${MS(q.esito)}</div>
           <div style="color:var(--ink2);margin-top:10px">se continui al ritmo di <b>${M(ritmo)} al giorno</b> · il budget ne prevede ${M(ritmoBudget)}</div>
+          ${X.n ? `<div class="mut" style="font-size:12.5px;margin-top:6px">conta anche ${plural(X.n, "movimento", "movimenti")} degli estratti non ancora in Spiccio (${M0(X.tot)}) · estratti aggiornati al ${X.al.toLocaleDateString("it-IT")}</div>` : X.al ? `<div class="mut" style="font-size:12.5px;margin-top:6px">estratti aggiornati al ${X.al.toLocaleDateString("it-IT")}</div>` : ""}
         </div>
         <div class="chips">
           <div class="chip"><div class="k">Disponibile per le variabili</div><div class="v">${M0(q.disponibile)}</div></div>
@@ -1488,57 +1526,80 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   const ym = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}`;
   const catMov = m => (m.cat && m.cat !== "_skip" ? m.cat : null) || (RX_CARTA.test(m.desc) ? "_carta" : null) || (RX_PREL.test(m.desc) ? "_contanti" : null) || K.suggerisci(pulisci(m.desc))?.cat || K.suggerisci(m.desc)?.cat || "_nocat";
   let _fl = null, _flKey = "";
+  // "Mese" = da un giorno di paga al successivo (es. 10 giu – 9 lug). Chiave = anno-mese di inizio.
+  const giornoPaga = () => S.settings.giornoStipendio || 10;
+  const cicloDi = d => { const x = new Date(d); if (x.getDate() < giornoPaga()) x.setMonth(x.getMonth() - 1, 1); return `${x.getFullYear()}-${p2(x.getMonth() + 1)}`; };
+  const inizioCiclo = k => new Date(+k.slice(0, 4), +k.slice(5) - 1, giornoPaga());
+  const fineCiclo = k => new Date(+k.slice(0, 4), +k.slice(5), giornoPaga());
+  // lo stipendio che arriva qualche giorno prima (weekend, festivi) appartiene al mese che apre
+  const cicloStip = d => { const x = new Date(d); x.setDate(x.getDate() + 5); return cicloDi(x); };
+  const RX_PAC = /\bpac\b|piano di accumulo|black ?rock|ishares|vanguard|fondo invest|moneyfarm|scalable|trade republic|directa/i;
+  // spesa di Spiccio pagata dal conto in banca (quindi già negli estratti)
+  const dalConto = x => { const mt = String(x.metodo || "").toLowerCase(), m0 = String(S.settings.metodi?.[0] || "").toLowerCase();
+    if (/revolut|satispay|paypal|contant|cash|buono|ticket/.test(mt)) return false;
+    return !mt || mt === m0 || /carta|conto|bancomat|apple ?pay|google ?pay|debit|mediobanca/.test(mt); };
   function flusso() {
     const key = E.mov.length + "|" + (E._rev || 0) + "|" + S.spese.length + "|" + (S.meta.updatedAt || "");
     if (_fl && _flKey === key) return _fl;
     const a = abbina(), out = [], usate = new Set(), primo = primaSpesa();
-    let min = "9999", max = "0000";
-    for (const m of E.mov) {
+    let dMin = null, dMax = null;
+    for (const m of E.mov) { if (m.cc) continue; const d = new Date(m.data); if (!dMin || d < dMin) dMin = d; if (!dMax || d > dMax) dMax = d; }
+    for (const m of E.mov) { const r = a.get(m.id); if (r?.tipo === "abbinata") usate.add(r.spesa.id); }
+    // spese di Spiccio pagate col conto ma non abbinate: servono solo a prestare la categoria al movimento della banca
+    const pool = S.spese.filter(x => x.importo > 0 && !x.daEstratto && !usate.has(x.id) && dalConto(x));
+    const prestaCat = (d, imp) => { let best = null, bd = 99; for (const x of pool) { if (usate.has(x.id) || Math.abs(x.importo - imp) > Math.max(.5, imp * .03)) continue; const g = Math.abs(giorni(x.ts, d)); if (g <= 7 && g < bd) { best = x; bd = g; } } if (best) usate.add(best.id); return best; };
+    const movs = E.mov.slice().sort((x, y) => x.data < y.data ? -1 : 1);
+    for (const m of movs) {
       const r = a.get(m.id); if (!r || r.tipo === "ignorato" || m.cat === "_skip") continue;
-      const d = new Date(m.data), imp = Math.abs(m.importo), nome = pulisci(m.desc), k = ym(d);
-      if (k < min) min = k; if (k > max) max = k;
-      if (m.importo > 0) { if (r.tipo !== "giroconto") out.push({ d, imp, tipo: "entrata", grp: RX_STIP.test(m.desc) ? "Stipendio" : "Extra", nome }); continue; }
-      if (r.tipo === "abbinata") { usate.add(r.spesa.id); out.push({ d, imp, tipo: "uscita", cat: r.spesa.cat, sub: r.spesa.sub, nome: r.spesa.nota || nome }); continue; }
-      if (r.tipo === "fissa") { out.push({ d, imp, tipo: "uscita", cat: "_fisse", sub: r.fissa.nome, nome: r.fissa.nome }); continue; }
-      if (r.tipo === "commissione") { out.push({ d, imp, tipo: "uscita", cat: "_banca", sub: nome, nome }); continue; }
-      if (r.tipo === "carta") { if (!r.coperto) out.push({ d, imp, tipo: "uscita", cat: "_carta", nome: "Saldo carta di credito" }); continue; }
-      if (r.tipo === "giroconto") {
-        if (RX_RISP.test(m.desc)) out.push({ d, imp, tipo: "risparmio", nome });
-        else if (RX_REVOLUT.test(m.desc) && d < primo) out.push({ d, imp, tipo: "uscita", cat: "_revolut", nome: /satispay/i.test(m.desc) ? "Ricarica Satispay" : "Ricarica Revolut" });
+      const d = new Date(m.data), imp = Math.abs(m.importo), nome = pulisci(m.desc), k = cicloDi(d);
+      if (m.importo > 0) { if (r.tipo !== "giroconto") { const st = RX_STIP.test(m.desc); out.push({ d, k: st ? cicloStip(d) : k, imp, tipo: "entrata", grp: st ? "Stipendio" : "Extra", nome }); } continue; }
+      if (r.tipo === "abbinata") { out.push({ d, k, imp, tipo: "uscita", cat: r.spesa.cat, sub: r.spesa.sub, nome: r.spesa.nota || nome }); continue; }
+      if (r.tipo === "fissa") {
+        if (r.fissa.pac || RX_PAC.test(r.fissa.nome) || RX_PAC.test(m.desc)) out.push({ d, k, imp, tipo: "risparmio", nome: r.fissa.nome });
+        else out.push({ d, k, imp, tipo: "uscita", cat: "_fisse", sub: r.fissa.nome, nome: r.fissa.nome });
         continue;
       }
-      out.push({ d, imp, tipo: "uscita", cat: catMov(m), sub: m.cat === "_fisse" ? nome : null, nome, mov: m });
+      if (r.tipo === "commissione") { out.push({ d, k, imp, tipo: "uscita", cat: "_banca", sub: nome, nome }); continue; }
+      if (r.tipo === "carta") { if (!r.coperto) out.push({ d, k, imp, tipo: "uscita", cat: "_carta", nome: "Saldo carta di credito" }); continue; }
+      if (r.tipo === "giroconto") {
+        if (RX_RISP.test(m.desc) || RX_PAC.test(m.desc)) out.push({ d, k, imp, tipo: "risparmio", nome });
+        else if (RX_REVOLUT.test(m.desc) && d < primo) out.push({ d, k, imp, tipo: "uscita", cat: "_revolut", nome: /satispay/i.test(m.desc) ? "Ricarica Satispay" : "Ricarica Revolut" });
+        continue;
+      }
+      if (RX_PAC.test(m.desc) && !m.cat) { out.push({ d, k, imp, tipo: "risparmio", nome }); continue; }
+      let cat = catMov(m);
+      if (!m.cat && !m.cc) { const x = prestaCat(d, imp); if (x) cat = x.cat; }
+      out.push({ d, k, imp, tipo: "uscita", cat, sub: m.cat === "_fisse" ? nome : null, nome, mov: m });
     }
-    // spese di Spiccio pagate fuori dagli estratti (contanti, Revolut…), solo nei mesi coperti dalla banca
+    // da Spiccio solo le spese pagate fuori dal conto (contanti, Revolut…): quelle col conto le prende dalla banca
     for (const x of S.spese) {
-      if (usate.has(x.id) || x.daEstratto) continue;
-      const d = new Date(x.ts), k = ym(d); if (k < min || k > max) continue;
-      out.push({ d, imp: K.netto(x), tipo: "uscita", cat: x.cat, sub: x.sub, nome: x.nota || K.catNome(x.cat), spiccio: true });
+      if (usate.has(x.id) || x.daEstratto || x.importo <= 0 || dalConto(x)) continue;
+      const d = new Date(x.ts);
+      out.push({ d, k: cicloDi(d), imp: K.netto(x), tipo: "uscita", cat: x.cat, sub: x.sub, nome: x.nota || K.catNome(x.cat), spiccio: true });
     }
     out.sort((x, y) => x.d - y.d);
-    _fl = { voci: out, min, max }; _flKey = key;
+    // solo i mesi coperti per intero dagli estratti
+    const tutti = [...new Set(out.map(v => v.k))].sort();
+    const fine = dMax ? new Date(dMax.getFullYear(), dMax.getMonth(), dMax.getDate() + 1) : null;
+    let cicli = dMin ? tutti.filter(k => inizioCiclo(k) >= new Date(dMin.getFullYear(), dMin.getMonth(), dMin.getDate()) && fineCiclo(k) <= fine) : [];
+    const parziale = !cicli.length;
+    if (parziale) cicli = tutti;
+    const set = new Set(cicli);
+    _fl = { voci: out.filter(v => set.has(v.k)), cicli, parziale, dMin, dMax, esclusi: out.filter(v => !set.has(v.k)).length, min: cicli[0] || "9999", max: cicli.at(-1) || "0000" };
+    _flKey = key;
     return _fl;
   }
-  function mesiCoperti(fl) {
-    const out = []; if (fl.min > fl.max) return out;
-    let [y, m] = fl.min.split("-").map(Number);
-    while (`${y}-${p2(m)}` <= fl.max) { out.push(`${y}-${p2(m)}`); m++; if (m > 12) { m = 1; y++; } }
-    return out;
-  }
+  const mesiCoperti = fl => fl.cicli;
   function rangeAnni(fl) {
     const mesi = mesiCoperti(fl);
     let sel = mesi;
     if (F.anno === "12") sel = mesi.slice(-12);
     else if (F.anno !== "tutto") sel = mesi.filter(k => k.startsWith(F.anno));
     const set = new Set(sel);
-    return { mesi, sel, voci: fl.voci.filter(v => set.has(ym(v.d))) };
+    return { mesi, sel, voci: fl.voci.filter(v => set.has(v.k)) };
   }
-  function mesiEffettivi(voci, sel) {
-    if (!voci.length || !sel.length) return Math.max(1, sel.length);
-    const [y0, m0] = sel[0].split("-").map(Number), [y1, m1] = sel.at(-1).split("-").map(Number);
-    const ini = Math.max(+new Date(y0, m0 - 1, 1), +voci[0].d), fin = Math.min(+new Date(y1, m1, 0, 23), +voci.at(-1).d);
-    return Math.max(.5, ((fin - ini) / 864e5 + 1) / 30.44);
-  }
+  const mesiEffettivi = (voci, sel) => Math.max(1, sel.length);
+  const etichettaCiclo = k => { const a = inizioCiclo(k), b = new Date(fineCiclo(k) - 864e5); return `${a.getDate()} ${MESI[a.getMonth()].slice(0, 3)} – ${b.getDate()} ${MESI[b.getMonth()].slice(0, 3)} ${b.getFullYear()}`; };
   const sommaStip = voci => somma(voci.filter(v => v.tipo === "entrata" && v.grp === "Stipendio"), v => v.imp);
   const sommaT = (voci, tipo) => somma(voci.filter(v => v.tipo === tipo), v => v.imp);
   function perCat(voci) {
@@ -1557,14 +1618,14 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       </section></div>`;
     const fl = flusso(), R = rangeAnni(fl), V = R.voci, nM = mesiEffettivi(V, R.sel);
     const ent = sommaT(V, "entrata"), usc = sommaT(V, "uscita"), risp = ent - usc, tasso = ent > 0 ? risp / ent : 0;
-    const stip = sommaStip(V), extra = ent - stip, rispS = stip - usc;
+    const stip = sommaStip(V), extra = ent - stip, rispS = stip - usc, messo = sommaT(V, "risparmio");
     const anni = [...new Set(R.mesi.map(k => k.slice(0, 4)))];
     const dalAl = R.sel.length ? `${MESI[+R.sel[0].slice(5) - 1].slice(0, 3)} ${R.sel[0].slice(0, 4)} – ${MESI[+R.sel.at(-1).slice(5) - 1].slice(0, 3)} ${R.sel.at(-1).slice(0, 4)}` : "—";
     const kpi = [
       ["Stipendi", M0(stip), `${M0(stip / nM)} al mese${extra > 0.5 ? ` · più ${M0(extra)} di entrate extra` : ""}`, ""],
       ["Uscite", M0(usc), `${M0(usc / nM)} al mese in media`, ""],
-      [rispS >= 0 ? "Risparmiato dallo stipendio" : "Speso più dello stipendio", M0(Math.abs(rispS)), stip > 0 ? `${Math.round(rispS / stip * 100)}% dello stipendio${extra > 0.5 ? ` · con le extra ${MS(risp)}` : ""}` : "", rispS >= 0 ? "pos" : "neg"],
-      ["Periodo", nM >= 11.5 ? plural(Math.round(nM / 12 * 10) / 10, "anno", "anni").replace(".", ",") : plural(Math.round(nM), "mese", "mesi"), dalAl, ""],
+      [rispS >= 0 ? "Risparmiato dallo stipendio" : "Speso più dello stipendio", M0(Math.abs(rispS)), stip > 0 ? `${Math.round(rispS / stip * 100)}% dello stipendio${messo > 0.5 ? ` · in più ${M0(messo)} nel PAC e nei depositi` : ""}${extra > 0.5 ? ` · con le extra ${MS(risp)}` : ""}` : "", rispS >= 0 ? "pos" : "neg"],
+      ["Periodo", nM >= 11.5 ? plural(Math.round(nM / 12 * 10) / 10, "anno", "anni").replace(".", ",") : plural(Math.round(nM), "mese", "mesi"), R.sel.length ? `${fl.parziale ? "dati parziali · " : ""}mesi interi dal ${giornoPaga()} al ${giornoPaga() - 1} · ${etichettaCiclo(R.sel[0]).split(" – ")[0]} – ${etichettaCiclo(R.sel.at(-1)).split(" – ")[1]}` : dalAl, ""],
     ].map(([k, v, s, c]) => `<section class="card tilt kpi s3 pad-s ${anim()}"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></section>`).join("");
 
     const cats = perCat(V), totU = somma(cats, x => x.tot) || 1, nocat = cats.find(x => x.cat === "_nocat");
@@ -1592,7 +1653,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     // categorie anno per anno (media al mese in ciascun anno)
     const mesiAnno = Object.fromEntries(anni.map(y => [y, R.mesi.filter(k => k.startsWith(y)).length]));
     const perAnnoCat = {};
-    for (const v of fl.voci) if (v.tipo === "uscita") { const y = String(v.d.getFullYear()); if (!mesiAnno[y]) continue; (perAnnoCat[v.cat] = perAnnoCat[v.cat] || {})[y] = (perAnnoCat[v.cat]?.[y] || 0) + v.imp; }
+    for (const v of fl.voci) if (v.tipo === "uscita") { const y = v.k.slice(0, 4); if (!mesiAnno[y]) continue; (perAnnoCat[v.cat] = perAnnoCat[v.cat] || {})[y] = (perAnnoCat[v.cat]?.[y] || 0) + v.imp; }
     const righeCat = Object.entries(perAnnoCat).map(([cat, o]) => ({ cat, o, tot: somma(Object.values(o), x => x) })).sort((a, b) => b.tot - a.tot).slice(0, 12);
     const mxCell = Math.max(1, ...righeCat.flatMap(r => anni.map(y => (r.o[y] || 0) / mesiAnno[y])));
     const tab = anni.length ? `<div style="overflow-x:auto"><table class="t" style="min-width:${300 + anni.length * 110}px">
@@ -1640,7 +1701,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
 
   function suggerimenti(fl, R) {
     const out = [], mesi = R.mesi, l12 = new Set(mesi.slice(-12)), p12 = new Set(mesi.slice(-24, -12));
-    const V12 = fl.voci.filter(v => l12.has(ym(v.d))), P12 = fl.voci.filter(v => p12.has(ym(v.d)));
+    const V12 = fl.voci.filter(v => l12.has(v.k)), P12 = fl.voci.filter(v => p12.has(v.k));
     const n12 = mesiEffettivi(V12, [...l12]), np = p12.size;
     const eTot12 = sommaT(V12, "entrata"), s12 = sommaStip(V12), e12 = s12 > 0 ? s12 : eTot12, x12 = eTot12 - e12;
     const u12 = sommaT(V12, "uscita"), r12 = e12 - u12, t12 = e12 > 0 ? r12 / e12 : 0;
@@ -1672,7 +1733,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     if (banca > 30) out.push({ icon: "receipt", bg: "var(--warn-soft)", col: "var(--warn)", imp: banca, t: `La banca ti costa ${M0(banca)} all'anno`, s: "Tra canoni, commissioni e bolli. Vale la pena controllare se esiste un conto o una formula più economica." });
     // 8. stagionalità
     if (mesi.length >= 24) {
-      const pm = {}; fl.voci.filter(v => v.tipo === "uscita" && v.cat !== "_fisse").forEach(v => { const k = ym(v.d); pm[k] = (pm[k] || 0) + v.imp; });
+      const pm = {}; fl.voci.filter(v => v.tipo === "uscita" && v.cat !== "_fisse").forEach(v => { const k = v.k; pm[k] = (pm[k] || 0) + v.imp; });
       const perMese = Array.from({ length: 12 }, (_, i) => { const ks = mesi.filter(k => +k.slice(5) === i + 1); return ks.length ? somma(ks, k => pm[k] || 0) / ks.length : 0; });
       const media = somma(perMese, x => x) / 12, mx = Math.max(...perMese), im = perMese.indexOf(mx);
       if (media > 0 && mx > media * 1.3) out.push({ icon: "calendar", bg: "var(--acc-soft)", col: "var(--acc)", imp: mx - media, t: `${cap(MESI[im])} è il mese più caro dell'anno`, s: `In media ${M0(mx)} di spese variabili, il ${Math.round((mx / media - 1) * 100)}% sopra un mese normale. Conviene metterci da parte qualcosa prima.` });
@@ -1709,17 +1770,18 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
 
   function riepilogoPerClaude() {
     const fl = flusso(), mesi = mesiCoperti(fl), anni = [...new Set(mesi.map(k => k.slice(0, 4)))];
-    const righe = [`Riepilogo delle mie finanze personali (da estratti conto e Spiccio), ${mesi.length} mesi: ${mesi[0]} → ${mesi.at(-1)}.`, ""];
-    righe.push("ANNO | mesi | stipendi | entrate extra | uscite | risparmio dallo stipendio");
+    const righe = [`Riepilogo delle mie finanze personali (da estratti conto e Spiccio).`,
+      `Periodo: ${mesi.length} mesi completi da stipendio a stipendio (il mese va dal ${giornoPaga()} al ${giornoPaga() - 1} del mese dopo), dal ${etichettaCiclo(mesi[0]).split(" – ")[0]} ${mesi[0].slice(0, 4)} al ${etichettaCiclo(mesi.at(-1)).split(" – ")[1]}.${fl.parziale ? " ATTENZIONE: nessun mese è coperto per intero, i numeri sono parziali." : ""}`,
+      `I PAC e i versamenti su conto deposito sono contati come risparmio, non come uscite. Le spese di Spiccio pagate col conto sono prese solo dagli estratti (niente doppioni).`, ""];
+    righe.push("ANNO | mesi | stipendi | entrate extra | uscite | messo da parte (PAC, deposito) | stipendi − uscite");
     for (const y of anni) {
-      const vv = fl.voci.filter(v => String(v.d.getFullYear()) === y), n = mesi.filter(k => k.startsWith(y)).length;
-      const e = sommaT(vv, "entrata"), u = sommaT(vv, "uscita");
-      const st = sommaStip(vv);
-      righe.push(`${y} | ${n} | ${eur0(st)} | ${eur0(e - st)} | ${eur0(u)} | ${eur0(st - u)} (${st ? Math.round((st - u) / st * 100) : 0}%)`);
+      const vv = fl.voci.filter(v => v.k.startsWith(y)), n = mesi.filter(k => k.startsWith(y)).length;
+      const e = sommaT(vv, "entrata"), u = sommaT(vv, "uscita"), st = sommaStip(vv), ri = sommaT(vv, "risparmio");
+      righe.push(`${y} | ${n} | ${eur0(st)} (${eur0(st / n)}/mese) | ${eur0(e - st)} | ${eur0(u)} (${eur0(u / n)}/mese) | ${eur0(ri)} | ${eur0(st - u)} (${st ? Math.round((st - u) / st * 100) : 0}%)`);
     }
     righe.push("", "USCITE PER CATEGORIA, media al mese per anno:");
     const mesiAnno = Object.fromEntries(anni.map(y => [y, mesi.filter(k => k.startsWith(y)).length]));
-    const pc = {}; fl.voci.filter(v => v.tipo === "uscita").forEach(v => { const y = String(v.d.getFullYear()); (pc[v.cat] = pc[v.cat] || {})[y] = (pc[v.cat]?.[y] || 0) + v.imp; });
+    const pc = {}; fl.voci.filter(v => v.tipo === "uscita").forEach(v => { const y = v.k.slice(0, 4); (pc[v.cat] = pc[v.cat] || {})[y] = (pc[v.cat]?.[y] || 0) + v.imp; });
     Object.entries(pc).sort((a, b) => somma(Object.values(b[1]), x => x) - somma(Object.values(a[1]), x => x)).forEach(([c, o]) => righe.push(`- ${nomeCat(c)}: ${anni.map(y => `${y} ${eur0((o[y] || 0) / mesiAnno[y])}`).join(", ")}`));
     const fis = {}; fl.voci.filter(v => v.cat === "_fisse").forEach(v => { fis[v.sub] = (fis[v.sub] || 0) + v.imp; });
     righe.push("", "SPESE FISSE ATTUALI: " + S.fisse.filter(f => K.fissaAttiva(f)).map(f => `${f.nome} ${eur(f.importo)}`).join(", "));
@@ -1898,13 +1960,13 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   // ============================== GRAFICI =============================
   const W = el => Math.max(120, el.clientWidth), H = el => el.clientHeight || 240;
   function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 1.5 ? 1.5 : n <= 2 ? 2 : n <= 3 ? 3 : n <= 4 ? 4 : n <= 5 ? 5 : n <= 6 ? 6 : n <= 8 ? 8 : 10) * p; }
-  const fmtAx = v => L.nascondi ? "" : `${Math.round(v).toLocaleString("it-IT")} €`;
+  const fmtAx = v => L.nascondi ? "" : `${eur0(v).replace(" €", "")} €`;
   const roundTop = (x, y, w, base, r = 6) => { const h = base - y; r = Math.max(0, Math.min(r, h, w / 2)); return `M${x},${base} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${base} Z`; };
   function drawCharts() { $$(".chart[data-chart]").forEach(el => { const f = CHARTS[el.dataset.chart]; if (f) el.innerHTML = f(el); }); }
   const CHARTS = {
     anni(el) {
       const fl = flusso(), mesi = mesiCoperti(fl), anni = [...new Set(mesi.map(k => k.slice(0, 4)))];
-      const rows = anni.map(y => { const vv = fl.voci.filter(v => String(v.d.getFullYear()) === y); return { y, e: sommaT(vv, "entrata"), s: sommaStip(vv), u: sommaT(vv, "uscita"), n: mesi.filter(k => k.startsWith(y)).length }; });
+      const rows = anni.map(y => { const vv = fl.voci.filter(v => v.k.startsWith(y)); return { y, e: sommaT(vv, "entrata"), s: sommaStip(vv), u: sommaT(vv, "uscita"), n: mesi.filter(k => k.startsWith(y)).length }; });
       const w = W(el), h = H(el), x0 = 70, top = 52, base = h - 44;
       const mx = niceMax(Math.max(1, ...rows.flatMap(r => [r.e, r.u])) * 1.05), y = v => base - (base - top) * v / mx;
       let o = `<svg width="${w}" height="${h}" role="img" aria-label="Entrate e uscite per anno">`;
@@ -1924,12 +1986,12 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     },
     mesiSt(el) {
       const fl = flusso(), R = rangeAnni(fl), all = R.mesi, pm = {};
-      fl.voci.filter(v => v.tipo === "uscita").forEach(v => { const k = ym(v.d); pm[k] = (pm[k] || 0) + v.imp; });
+      fl.voci.filter(v => v.tipo === "uscita").forEach(v => { const k = v.k; pm[k] = (pm[k] || 0) + v.imp; });
       const rows = R.sel.map(k => { const i = all.indexOf(k), win = all.slice(Math.max(0, i - 11), i + 1); return { k, v: pm[k] || 0, ma: somma(win, z => pm[z] || 0) / win.length }; });
       const w = W(el), h = H(el), x0 = 46, top = 14, base = h - 26;
       const mx = niceMax(Math.max(1, ...rows.map(r => Math.max(r.v, r.ma))) * 1.05), y = v => base - (base - top) * v / mx;
       let o = `<svg width="${w}" height="${h}" role="img" aria-label="Uscite mese per mese con media mobile">`;
-      [0, .5, 1].forEach(t => o += `<line x1="${x0}" x2="${w}" y1="${y(mx * t)}" y2="${y(mx * t)}" stroke="var(--line)"/><text x="${x0 - 8}" y="${y(mx * t) + 4}" text-anchor="end" fill="var(--mut)" font-size="11">${t ? (L.nascondi ? "" : Math.round(mx * t).toLocaleString("it-IT")) : "0"}</text>`);
+      [0, .5, 1].forEach(t => o += `<line x1="${x0}" x2="${w}" y1="${y(mx * t)}" y2="${y(mx * t)}" stroke="var(--line)"/><text x="${x0 - 8}" y="${y(mx * t) + 4}" text-anchor="end" fill="var(--mut)" font-size="11">${t ? (L.nascondi ? "" : eur0(mx * t).replace(" €", "")) : "0"}</text>`);
       const bw = (w - x0) / Math.max(1, rows.length), bar = Math.max(2, Math.min(22, bw * .7)); let lastLbl = -99;
       rows.forEach((r, i) => {
         const cx = x0 + bw * (i + .5);
@@ -1942,12 +2004,12 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     },
     catAnni(el) {
       const fl = flusso(), R = rangeAnni(fl), pm = {};
-      fl.voci.filter(v => v.tipo === "uscita" && v.cat === F.anniCat).forEach(v => { const k = ym(v.d); pm[k] = (pm[k] || 0) + v.imp; });
+      fl.voci.filter(v => v.tipo === "uscita" && v.cat === F.anniCat).forEach(v => { const k = v.k; pm[k] = (pm[k] || 0) + v.imp; });
       const rows = R.sel.map(k => ({ k, v: pm[k] || 0 }));
       const w = W(el), h = H(el), x0 = 46, top = 12, base = h - 24;
       const mx = niceMax(Math.max(1, ...rows.map(r => r.v)) * 1.05), y = v => base - (base - top) * Math.max(0, v) / mx;
       let o = `<svg width="${w}" height="${h}" role="img" aria-label="${esc(nomeCat(F.anniCat))} mese per mese">`;
-      [0, .5, 1].forEach(t => o += `<line x1="${x0}" x2="${w}" y1="${y(mx * t)}" y2="${y(mx * t)}" stroke="var(--line)"/><text x="${x0 - 8}" y="${y(mx * t) + 4}" text-anchor="end" fill="var(--mut)" font-size="11">${t ? (L.nascondi ? "" : Math.round(mx * t).toLocaleString("it-IT")) : "0"}</text>`);
+      [0, .5, 1].forEach(t => o += `<line x1="${x0}" x2="${w}" y1="${y(mx * t)}" y2="${y(mx * t)}" stroke="var(--line)"/><text x="${x0 - 8}" y="${y(mx * t) + 4}" text-anchor="end" fill="var(--mut)" font-size="11">${t ? (L.nascondi ? "" : eur0(mx * t).replace(" €", "")) : "0"}</text>`);
       const bw = (w - x0) / Math.max(1, rows.length), bar = Math.max(2, Math.min(24, bw * .7)); let lastLbl = -99;
       rows.forEach((r, i) => {
         const cx = x0 + bw * (i + .5);
@@ -1957,7 +2019,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       return o + `</svg>`;
     },
     ritmo(el) {
-      const c = mesi()[0], { pts, gg } = K.giornalieroCiclo(), q = K.quadroMese();
+      const KO = KV(), c = mesi()[0], { pts, gg } = KO.giornalieroCiclo(), q = KO.quadroMese();
       const w = W(el), h = H(el), padL = 52, padR = 128, top = 18, base = h - 30, pw = w - padL - padR;
       const last = pts.at(-1), oggiCum = last ? last.cum : 0, oggiI = last ? last.i + 1 : 0;
       const rbOggi = q.disponibile * oggiI / gg, diff = rbOggi - oggiCum;
@@ -2247,7 +2309,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   let ultimaAttivita = Date.now();
   ["pointerdown", "keydown", "wheel"].forEach(ev => document.addEventListener(ev, () => { ultimaAttivita = Date.now(); }, { passive: true }));
   setInterval(() => { if (SECURE && PASS && Date.now() - ultimaAttivita > 20 * 60e3 && !eDaInviare && !eInviando) blocca(); }, 30e3);
-  function blocca() { S = null; K = null; E = { mov: [], conti: {} }; L.token = ""; L.gistId = ""; PASS = null; gistE = null; for (const k in chiavi) delete chiavi[k]; _abb = null; _fl = null; document.querySelectorAll(".ov").forEach(o => o.remove()); render(); }
+  function blocca() { S = null; K = null; E = { mov: [], conti: {} }; L.token = ""; L.gistId = ""; PASS = null; gistE = null; for (const k in chiavi) delete chiavi[k]; _abb = null; _fl = null; _kv = null; document.querySelectorAll(".ov").forEach(o => o.remove()); render(); }
 
   // ============================== SYNC ================================
   let syncing = false, syncTimer = null;
@@ -2389,7 +2451,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     render();
     if (L.token && L.gistId && !SECURE) sync(false);
   }
-  window.__spiccioDash = { get S() { return S; }, get E() { return E; }, abbina, abbonamenti, righeMovimenti, indovinaColonne, parseCSV, pulisci, render };
+  window.__spiccioDash = { get S() { return S; }, get E() { return E; }, get K() { return K; }, flusso, KV, riepilogoPerClaude, abbina, abbonamenti, righeMovimenti, indovinaColonne, parseCSV, pulisci, render };
   init();
 })();
 </script>
