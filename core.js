@@ -111,6 +111,7 @@
       ],
       imparate: {},
       spese: [], evitate: [], fondo: [], annuali: [], viaggiFondo: [], entrate: [], check: [], inbox: [], crediti: [],
+      dash: {},
       salvadanaioSaltato: {}, stipendi: {}, fissePagate: {}, fasiSbloccate: {}, notifiche: {},
       lastRecap: null, lastPayday: null,
       deleted: {},
@@ -723,7 +724,7 @@
   // timestamp `u`; le voci eliminate finiscono in `deleted`.
   const LISTE = ["spese", "evitate", "fondo", "annuali", "viaggiFondo", "entrate", "check", "inbox", "crediti"];
   const MAPPE = ["salvadanaioSaltato", "stipendi", "fissePagate", "fasiSbloccate", "notifiche", "imparate"];
-  const CONFIG = ["settings", "categories", "fisse", "annualiDef", "livelli", "mesiSpeciali", "checkVoci", "debiti", "regole"];
+  const CONFIG = ["settings", "categories", "fisse", "annualiDef", "livelli", "mesiSpeciali", "checkVoci", "debiti", "regole", "dash"];
   function merge(local, remote) {
     if (!remote) return local;
     if (!local) return remote;

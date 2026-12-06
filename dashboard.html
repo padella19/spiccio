@@ -557,16 +557,17 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   // Abbina ogni movimento della banca a quello che c'è in Spiccio.
   let _abb = null, _abbKey = "";
   function abbina() {
-    const key = E.mov.length + "|" + S.spese.length + "|" + (S.meta.updatedAt || "") + "|" + (E._rev || 0);
+    const key = E.mov.length + "|" + S.spese.length + "|" + (S.meta.updatedAt || "") + "|" + (E._rev || 0) + "|" + (S.dash?.ignora || []).length;
     if (_abb && _abbKey === key) return _abb;
     const out = new Map(), usate = new Set(), inizio = primaSpesa(); inizio.setDate(inizio.getDate() - 2);
+    const ignSet = new Set((S.dash?.ignora || []));
     const spese = S.spese.filter(x => x.importo > 0);
     const perCent = new Map(); for (const x of spese) { const k = Math.round(x.importo * 100); (perCent.get(k) || perCent.set(k, []).get(k)).push(x); }
     const perDaEstratto = new Map(spese.filter(x => x.daEstratto).map(x => [x.daEstratto, x]));
     const movs = E.mov.slice().sort((a, b) => a.data < b.data ? -1 : 1);
     for (const m of movs) {
       const d = new Date(m.data), imp = Math.abs(m.importo);
-      if (m.stato === "ignorato") { out.set(m.id, { tipo: "ignorato" }); continue; }
+      if (m.stato === "ignorato" || ignSet.has(chiaveRic(m.desc))) { out.set(m.id, { tipo: "ignorato" }); continue; }
       if (m.importo > 0) { out.set(m.id, { tipo: m.cc || RX_GIRO.test(m.desc) || mio(m.desc) ? "giroconto" : "entrata" }); continue; }
       const esplicita = perDaEstratto.get(m.id);
       if (esplicita) { usate.add(esplicita.id); out.set(m.id, { tipo: "abbinata", spesa: esplicita }); continue; }
@@ -735,6 +736,18 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 
   let cartaForzata = false;
+  function salvaImport({ mv, conto, carta, firma, mm, file, nome }) {
+    mv = mv.map(m => carta ? { ...m, cc: true, id: m.id.replace(/^bk_/, "cc_") } : m);
+    const ids = new Set(E.mov.map(m => m.id)), nuovi = mv.filter(m => !ids.has(m.id));
+    E.mov.push(...nuovi);
+    const ultima = mv.reduce((a, m) => m.data > a ? m.data : a, "");
+    if (nome) E.nomi = [nome];
+    E.mappe = E.mappe || {}; E.mappe[firma] = { conto, carta, map: { data: mm.data, desc: mm.desc, desc2: mm.desc2, imp: mm.imp, fee: mm.fee, dare: mm.dare, avere: mm.avere } };
+    E.conti[conto] = { carta, ultimo: ultima > (E.conti[conto]?.ultimo || "") ? ultima : E.conti[conto]?.ultimo, file: file.name, il: new Date().toISOString() };
+    E._rev = (E._rev || 0) + 1; saveE();
+    toast(nuovi.length ? `${plural(nuovi.length, "movimento nuovo", "movimenti nuovi")} da ${conto}` : "Niente di nuovo", nuovi.length ? `fino al ${new Date(ultima).toLocaleDateString("it-IT")}${SECURE ? " · ora puoi cancellare il file dalla cartella Download" : ""}` : "Questi movimenti li avevi già caricati.", nuovi.length ? "ok" : "");
+    F.eTab = "mancante"; if (view !== "estratti" && view !== "anni") go("estratti"); else { animate = false; render(); }
+  }
   async function importaFile(file, opz = {}) {
     let rows;
     try { rows = await leggiFile(file); } catch (e) { toast("Non riesco a leggere il file", e.message, "bad"); return; }
@@ -747,6 +760,13 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     const pos = righeMovimenti(rows, map, "x"), quotaPos = pos.length ? pos.filter(m => m.importo > 0).length / pos.length : 0;
     const pareCarta = opz.carta || (ricordo?.carta ?? (/carta|credit|amex|american|visa|mastercard|nexi/i.test(file.name) || rows.slice(0, map.header + 1).some(r => r.some(c => /carta di credito|credit card/i.test(String(c)))) || quotaPos > .7));
     const nomeDaFile = (opz.carta && !ricordo?.carta ? "Carta di credito" : null) || ricordo?.conto || (pareCarta ? "Carta di credito" : null) || (/revolut/i.test(file.name) || rows[map.header].some(c => /started date/i.test(c)) ? "Revolut" : /mediobanca|chebanca/i.test(file.name) ? "Mediobanca Premier" : (Object.entries(E.conti).find(([, c]) => !c.carta)?.[0] || ""));
+    if (ricordo && !F.rivediColonne && (!opz.carta || ricordo.carta)) {
+      let mv = righeMovimenti(rows, map, ricordo.conto);
+      const qp = mv.length ? mv.filter(m => m.importo > 0).length / mv.length : 0;
+      if (ricordo.carta && qp > .6) mv = mv.map(m => ({ ...m, importo: -m.importo }));
+      if (mv.length) { salvaImport({ mv, conto: ricordo.conto, carta: ricordo.carta, firma, mm: map, file, nome: "" }); return; }
+    }
+    F.rivediColonne = false;
     const hdr = rows[map.header].map(c => String(c).trim());
     const opt = (sel) => `<option value="-1">—</option>` + hdr.map((h, i) => `<option value="${i}"${i === sel ? " selected" : ""}>${esc(h || "colonna " + (i + 1))}</option>`).join("");
     const body = `<p class="note" style="margin-top:0">Ho letto <b>${esc(file.name)}</b>. Controlla che le colonne siano giuste: lo chiedo solo la prima volta per ogni banca.</p>
@@ -775,19 +795,9 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       };
       $$("select", ov).forEach(s => s.onchange = prev); $("#i-carta", ov).onchange = prev; prev();
       $("#i-ok", ov).onclick = () => {
-        const conto = $("#i-conto", ov).value.trim() || "Conto";
-        const carta = $("#i-carta", ov).checked;
-        const mv = segno(righeMovimenti(rows, leggi(), conto)).map(m => carta ? { ...m, cc: true, id: m.id.replace(/^bk_/, "cc_") } : m);
-        const ids = new Set(E.mov.map(m => m.id));
-        const nuovi = mv.filter(m => !ids.has(m.id));
-        E.mov.push(...nuovi);
-        const ultima = mv.reduce((a, m) => m.data > a ? m.data : a, "");
-        const nome = $("#i-nome", ov).value.trim().toUpperCase(); if (nome) E.nomi = [nome];
-        E.mappe = E.mappe || {}; const mm = leggi(); E.mappe[firma] = { conto, carta, map: { data: mm.data, desc: mm.desc, desc2: mm.desc2, imp: mm.imp, fee: mm.fee, dare: mm.dare, avere: mm.avere } };
-        E.conti[conto] = { carta, ultimo: ultima > (E.conti[conto]?.ultimo || "") ? ultima : E.conti[conto]?.ultimo, file: file.name, il: new Date().toISOString() };
-        E._rev = (E._rev || 0) + 1; saveE(); close();
-        toast(nuovi.length ? plural(nuovi.length, "movimento nuovo", "movimenti nuovi") : "Niente di nuovo", nuovi.length ? `da ${conto}${SECURE ? " · ora puoi cancellare il file dalla cartella Download" : ""}` : "Questi movimenti li avevi già caricati.", nuovi.length ? "ok" : "");
-        F.eTab = "mancante"; if (view !== "estratti" && view !== "anni") go("estratti"); else { animate = false; render(); }
+        const conto = $("#i-conto", ov).value.trim() || "Conto", carta = $("#i-carta", ov).checked, mm = leggi();
+        salvaImport({ mv: segno(righeMovimenti(rows, mm, conto)), conto, carta, firma, mm, file, nome: $("#i-nome", ov).value.trim().toUpperCase() });
+        close();
       };
     }, true, fine));
   }
@@ -905,12 +915,13 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   function renderOggi() {
     const KO = KV(), q = KO.quadroMese(), p = K.patrimonio(), w = KO.settimana(), X = KO.extra || {};
     const ritmo = q.speso / q.ggPassati, ritmoBudget = q.disponibile / q.ggTot;
+    const resta = q.disponibile - q.speso, ggR = Math.max(1, q.ggTot - q.ggPassati + 1), perG = resta / ggR;
     const hero = `<section class="card tilt hero s8 stretch ${anim()}">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap">
         <div>
-          <div class="mut" style="font-weight:600">Questo mese chiudi a</div>
-          <div class="big ${q.esito >= 0 ? "pos" : "neg"}">${MS(q.esito)}</div>
-          <div style="color:var(--ink2);margin-top:10px">se continui al ritmo di <b>${M(ritmo)} al giorno</b> · il budget ne prevede ${M(ritmoBudget)}</div>
+          <div class="mut" style="font-weight:600">Puoi spendere</div>
+          <div class="big ${perG >= 0 ? "pos" : "neg"}">${perG >= 0 ? M0(perG) : MS(perG)}<span style="font-size:.32em;letter-spacing:0;color:var(--mut);font-weight:600"> al giorno</span></div>
+          <div style="color:var(--ink2);margin-top:10px">${resta >= 0 ? `ti restano <b>${M0(resta)}</b> per le spese variabili fino al ${dShort(new Date(q.e - 864e5))}` : `hai già superato il budget del mese di <b>${M0(-resta)}</b>`} · se continui così chiudi a <b class="${q.esito >= 0 ? "pos" : "neg"}">${MS(q.esito)}</b></div>
           ${X.n ? `<div class="mut" style="font-size:12.5px;margin-top:6px">conta anche ${plural(X.n, "movimento", "movimenti")} degli estratti non ancora in Spiccio (${M0(X.tot)}) · estratti aggiornati al ${X.al.toLocaleDateString("it-IT")}</div>` : X.al ? `<div class="mut" style="font-size:12.5px;margin-top:6px">estratti aggiornati al ${X.al.toLocaleDateString("it-IT")}</div>` : ""}
         </div>
         <div class="chips">
@@ -937,6 +948,10 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     if (re.mancante.length || re.doppione.length) todo.push(`<div class="li click" data-go="estratti"><span class="av acc">${ic("receipt", 18)}</span><div class="tx"><div class="t1">${plural(re.mancante.length, "spesa manca", "spese mancano")} in Spiccio</div><div class="t2">dagli estratti conto · ${M(somma(re.mancante, m => -m.importo))}${re.doppione.length ? ` · ${plural(re.doppione.length, "possibile doppione", "possibili doppioni")}` : ""}</div></div>${ic("chevron", 16)}</div>`);
     const ccScoperti = E.mov.filter(m => m.importo < 0 && !m.cc && RX_SALDOCARTA.test(m.desc) && giorni(new Date(), m.data) <= 75 && !cartaCoperta(new Date(m.data)));
     if (ccScoperti.length) todo.push(`<div class="li click" data-act="caricaCarta"><span class="av blue">${ic("card", 18)}</span><div class="tx"><div class="t1">Carta di credito senza dettaglio</div><div class="t2">${plural(ccScoperti.length, "addebito", "addebiti")} da ${M(somma(ccScoperti, m => -m.importo))} · carica l'estratto della carta</div></div>${ic("chevron", 16)}</div>`);
+    const ultEstr = E.mov.filter(m => !m.cc).reduce((mx, m) => m.data > mx ? m.data : mx, "");
+    if (ultEstr && giorni(new Date(), ultEstr) > 10) todo.push(`<div class="li click" data-act="carica"><span class="av warn">${ic("upload", 18)}</span><div class="tx"><div class="t1">Estratti fermi al ${new Date(ultEstr).toLocaleDateString("it-IT")}</div><div class="t2">${giorni(new Date(), ultEstr)} giorni fa · scarica da Mediobanca dal ${new Date(+new Date(ultEstr) - 2 * 864e5).toLocaleDateString("it-IT")} a oggi</div></div>${ic("chevron", 16)}</div>`);
+    { const KOm = KV(), qm = KOm.quadroMese(), quota = qm.ggPassati / qm.ggTot;
+      if (quota < .6) S.categories.filter(c => c.periodo === "mese" && c.budget > 0).forEach(c => { const st = KOm.statoCategoria(c.id); if (st.budget > 0 && st.speso / st.budget >= .7) todo.push(`<div class="li"><span class="av warn">${ic(c.icon || "tag", 18)}</span><div class="tx"><div class="t1">${esc(c.nome)}: già al ${Math.round(st.speso / st.budget * 100)}%</div><div class="t2">${M(st.speso)} su ${M(st.budget)} e siamo a metà mese · restano ${M(Math.max(0, st.resto))}</div></div></div>`); }); }
     if (S.inbox.length) todo.push(`<div class="li click" data-act="inbox1"><span class="av blue">${ic("card", 18)}</span><div class="tx"><div class="t1">${plural(S.inbox.length, "pagamento dal Wallet", "pagamenti dal Wallet")}</div><div class="t2">${S.inbox.slice(0, 3).map(x => `${esc(x.esercente || "?")} ${M(x.importo)}`).join(" · ")}</div></div>${ic("chevron", 16)}</div>`);
     K.fisseVariabiliDaConfermare().forEach(f => todo.push(`<div class="li click" data-act="confFissa" data-id="${f.id}"><span class="av warn">${ic("receipt", 18)}</span><div class="tx"><div class="t1">${esc(f.nome)}: conferma l'importo</div><div class="t2">esce il ${dShort(f.data)} · stimato ${M(f.importo)}</div></div>${ic("chevron", 16)}</div>`));
     if (K.checkInSospeso()) todo.push(`<div class="li"><span class="av warn">${ic("chart", 18)}</span><div class="tx"><div class="t1">Check di metà mese</div><div class="t2">aggiorna i conti dall'app sull'iPhone</div></div></div>`);
@@ -967,6 +982,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   function mediaCat(id, arr) { return arr.length ? somma(arr, c => K.spentCat(id, c.s, c.e)) / arr.length : 0; }
   function insights() {
     const out = [], chiusi = mesi().slice(1);
+    S.fisse.filter(f => f.fine && (K.rateRimanenti(f) ?? 99) <= 2 && (K.rateRimanenti(f) ?? 0) >= 0).forEach(f => { const [y, m] = f.fine.split("-").map(Number); const da = new Date(y, m, 1); out.push({ icon: "star", bg: "var(--ok-soft)", col: "var(--ok)", t: `${esc(f.nome)} finisce a ${MESI[m - 1]}`, s: `Da ${MESI[da.getMonth()]} hai ${M(f.importo)} in più al mese: mettili subito da parte, prima di abituarti a spenderli.` }); });
     // categoria in crescita
     if (chiusi.length >= 4) {
       const r3 = chiusi.slice(0, 3), prima = chiusi.slice(3, 6);
@@ -986,7 +1002,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     if (fin) out.push({ icon: "check", bg: "var(--ok-soft)", col: "var(--ok)", t: `${esc(fin.nome)} finisce a ${MESI[+fin.fine.slice(5) - 1]}`, s: `Dal mese dopo hai ${M(fin.importo)} in più ogni mese.` });
     // mese sotto controllo
     if (out.length < 3) {
-      const q = K.quadroMese();
+      const q = KV().quadroMese();
       out.push(q.esito >= 0 ? { icon: "star", bg: "var(--acc-soft)", col: "var(--acc)", t: "Mese sotto controllo", s: `Al ritmo attuale ti avanzano ${M0(q.esito)}. Il prossimo giorno di paga è il ${dShort(q.e)}.` }
         : { icon: "flame", bg: "var(--bad-soft)", col: "var(--bad)", t: "Stai andando oltre il budget", s: `Per chiudere in pari dovresti stare sotto ${M(Math.max(0, (q.disponibile - q.speso) / Math.max(1, q.ggTot - q.ggPassati)))} al giorno.` });
     }
@@ -1196,7 +1212,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     const drop = `<section class="drop ${anim()}" id="drop">
       <div style="flex:1 1 280px;display:flex;align-items:center;gap:14px">
         <span class="scene" aria-hidden="true"><span class="sheet"></span><span class="sheet"></span><span class="sheet"></span></span>
-        <div><div style="font-weight:650">Trascina qui il file della banca</div><div class="mut" style="font-size:12.5px">CSV o Excel, del conto o della carta di credito · ${SECURE ? "nulla resta sul computer: i movimenti vanno su GitHub cifrati con la tua password" : "resta solo su questo dispositivo"}</div></div>
+        <div><div style="font-weight:650">Trascina qui il file della banca</div><div class="mut" style="font-size:12.5px">CSV o Excel, del conto o della carta di credito · <a class="a" data-act="rivediColonne" style="cursor:pointer">rivedi le colonne</a> · ${SECURE ? "nulla resta sul computer: i movimenti vanno su GitHub cifrati con la tua password" : "resta solo su questo dispositivo"}</div></div>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">${conti.length ? conti.map(([n, c]) => { const gg = c.ultimo ? giorni(new Date(), c.ultimo) : 999; return `<div class="acct"><b>${esc(n)}</b><span class="${gg > 35 ? "wrn" : ""}">aggiornato al ${c.ultimo ? dDay(new Date(c.ultimo)) : "—"}</span></div>`; }).join("") : `<div class="acct"><b>Nessun conto</b><span>carica il primo estratto</span></div>`}</div>
     </section>`;
@@ -1287,7 +1303,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
       if (F.eTab === "doppione") return `<button class="btn sm soft" data-act="edit" data-id="${r.doppione.id}">Apri</button>`;
       if (r.tipo === "mancante") return `<button class="btn ico add" data-act="eAdd1" data-id="${m.id}" title="Aggiungi a Spiccio" aria-label="Aggiungi">${ic("plus", 17)}</button><button class="btn ico no" data-act="eIgn" data-id="${m.id}" title="Ignora" aria-label="Ignora">${ic("close", 16)}</button>`;
       if (r.tipo === "commissione" || r.tipo === "giroconto" || r.tipo === "carta") return `<button class="btn ico no" data-act="eAdd" data-id="${m.id}" title="Aggiungi comunque come spesa" aria-label="Aggiungi comunque">${ic("plus", 16)}</button>`;
-      if (r.tipo === "ignorato") return `<button class="btn sm ghost" data-act="eRip" data-id="${m.id}">Ripristina</button>`;
+      if (r.tipo === "ignorato") return (S.dash?.ignora || []).includes(chiaveRic(m.desc)) ? `<button class="btn sm ghost" data-act="eIgnNo" data-id="${m.id}" title="Smetti di ignorare questo esercente">Non ignorare più</button>` : `<button class="btn sm ghost" data-act="eRip" data-id="${m.id}">Ripristina</button><button class="btn sm ghost" data-act="eIgnSempre" data-id="${m.id}" title="Ignora tutti i movimenti di questo esercente, anche futuri">Sempre</button>`;
       return "";
     };
     const GG = ["dom", "lun", "mar", "mer", "gio", "ven", "sab"];
@@ -1309,6 +1325,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       const nProp = sel ? v.filter(m => FONTI[catAuto(m).fonte]).length : 0;
       b.innerHTML = sel && v.length ? `<div class="ebar"><input type="checkbox" id="eck-all" style="width:17px;height:17px;accent-color:var(--acc);margin:0;cursor:pointer" ${v.every(m => F.eSel.has(m.id)) ? "checked" : ""} aria-label="Seleziona tutto">
         <span class="tx">${F.eSel.size ? `<b>${F.eSel.size} selezionate</b>` : `<b>${v.length} da aggiungere</b>`} · ${M(Math.abs(somma(base, m => m.importo)))}${nProp ? ` · <span class="ecw prop mini">${nProp} proposte da controllare</span>` : ""}${senzaCat ? ` · <a data-act="eSenza" style="color:var(--warn);font-weight:650;cursor:pointer">${F.eSenza ? "mostra tutte" : `${senzaCat} senza categoria`}</a>` : ""}</span>
+        ${F.eSel.size ? `<select class="ecat" id="e-bulkcat" style="width:auto"><option value="">Categoria per le ${F.eSel.size}…</option>${S.categories.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join("")}</select>` : ""}
         <span style="flex:1"></span><button class="btn sm pri" data-act="eAddAll" ${pronte.length ? "" : "disabled"}>${ic("plus", 15)} ${pronte.length === base.length ? (F.eSel.size ? `Aggiungi le ${pronte.length}` : "Aggiungi tutte") : `Aggiungi le ${pronte.length} pronte`}</button></div>` : "";
     }
   }
@@ -1340,6 +1357,11 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
         return;
       }
       if (t.dataset.eck) { t.checked ? F.eSel.add(t.dataset.eck) : F.eSel.delete(t.dataset.eck); renderTabE(); return; }
+      if (t.id === "e-bulkcat" && t.value) {
+        const ids = [...F.eSel]; ids.forEach(id => F.eCat[id] = t.value);
+        const visti = new Set(); commit(S => ids.forEach(id => { const m = E.mov.find(x => x.id === id); const k = m && chiaveEs(pulisci(m.desc)); if (m && !visti.has(k)) { visti.add(k); K.impara(pulisci(m.desc), t.value, null, null); } }), { after: null });
+        toast(`Categoria cambiata a ${plural(ids.length, "movimento", "movimenti")}`, K.catNome(t.value), "ok"); renderTabE(); return;
+      }
       if (t.id === "eck-all") { movDellaTab().forEach(m => t.checked ? F.eSel.add(m.id) : F.eSel.delete(m.id)); renderTabE(); }
     };
     renderTabE();
@@ -1846,6 +1868,21 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       <div class="kv tot"><span class="k">Margine</span><span class="v ${c.disponibile - c.budgetVar >= 0 ? "pos" : "neg"}">${M(c.disponibile - c.budgetVar)}</span></div>
       <p class="note">Il margine è quello che resta se spendi tutti i budget fino all'ultimo euro.</p>`;
   }
+  function budgetSuggeriti() {
+    const ch = mesi().slice(1, 4); if (!ch.length) return [];
+    const KO = KV();
+    return S.categories.filter(c => (c.periodo === "settimana" || c.periodo === "mese") && !c.daLivello).map(c => {
+      const media = somma(ch, m => KO.spentCat(c.id, m.s, m.e)) / ch.length;
+      const base = c.periodo === "settimana" ? media * 7 / 30.44 : media;
+      const sug = Math.max(0, Math.round(base * .9 / 5) * 5);
+      return { c, media: base, sug, diverso: Math.abs(sug - (c.budget || 0)) >= 5 && media > 0 };
+    });
+  }
+  function renderRegole() {
+    const im = Object.entries(S.imparate || {}).sort((a, b) => (b[1].n || 0) - (a[1].n || 0));
+    if (!im.length) return `<div class="empty">Ancora nessuna. Quando scegli la categoria di un esercente, la ricordo qui.</div>`;
+    return `<div style="max-height:420px;overflow:auto">${im.slice(0, 200).map(([k, v]) => `<div class="kvl"><span><b>${esc(k)}</b> → ${esc(K.catNome(v.cat))}${v.n > 1 ? ` <span class="mut">· ${v.n} volte</span>` : ""}</span><span><button class="btn ico ghost" data-act="regolaDel" data-k="${esc(k)}" title="Dimentica" aria-label="Dimentica">${ic("trash", 14)}</button></span></div>`).join("")}</div>`;
+  }
   function renderBudget() {
     const PER = [["settimana", "a settimana"], ["mese", "al mese"], ["libero", "senza budget"], ["fondo", "dal salvadanaio viaggi"]];
     const usata = id => S.spese.some(x => x.cat === id);
@@ -1872,8 +1909,13 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       <td><input class="inp n" style="max-width:64px" data-coll="annualiDef" data-id="${a.id}" data-f="giorno" data-t="int" value="${a.giorno ?? ""}" aria-label="Giorno"></td>
       <td><input class="inp" type="month" data-coll="annualiDef" data-id="${a.id}" data-f="inizio" value="${esc(a.inizio || "")}" aria-label="Dal mese"></td>
       <td><button class="btn ico ghost" data-act="rmrow" data-coll="annualiDef" data-id="${a.id}" aria-label="Elimina">${ic("trash", 15)}</button></td></tr>`).join("");
-    const st = S.settings;
-    return `<div class="grid">
+    const st = S.settings, sg = budgetSuggeriti(), nDiv = sg.filter(x => x.diverso).length;
+    const sugH = sg.length ? `<section class="card s12 ${anim()}"><h2>Budget suggerito dai tuoi dati <span class="r">media degli ultimi 3 mesi, meno il 10%</span></h2>
+      <p class="lead">${nDiv ? `Per ${plural(nDiv, "categoria", "categorie")} il budget è lontano da quanto spendi davvero. Un budget realistico si rispetta, uno impossibile si ignora.` : "I tuoi budget sono già in linea con quanto spendi."}</p>
+      <div class="edwrap"><table class="ed"><thead><tr><th>Categoria</th><th class="r">Spendi in media</th><th class="r">Budget attuale</th><th class="r">Suggerito</th><th></th></tr></thead><tbody>${sg.map(x => `<tr><td><b>${esc(x.c.nome)}</b> <span class="mut">${x.c.periodo === "settimana" ? "a settimana" : "al mese"}</span></td><td class="r">${M(x.media)}</td><td class="r">${M(x.c.budget || 0)}</td><td class="r"><b>${M(x.sug)}</b></td><td class="r">${x.diverso ? `<button class="btn sm soft" data-act="budgetSug" data-id="${x.c.id}" data-v="${x.sug}">Applica</button>` : `<span class="badge ok">ok</span>`}</td></tr>`).join("")}</tbody></table></div>
+      ${nDiv > 1 ? `<div style="margin-top:12px"><button class="btn pri" data-act="budgetSugTutti">${ic("check", 15)} Applica tutti i suggerimenti</button></div>` : ""}</section>` : "";
+    const regH = `<section class="card s12 ${anim()}"><h2>Esercenti che riconosco <span class="r">${Object.keys(S.imparate || {}).length} regole · le uso per la categoria automatica</span></h2>${renderRegole()}</section>`;
+    return `<div class="grid">${sugH}
       <section class="card s8 ${anim()}"><h2>Categorie e budget <span class="r">sottocategorie separate da virgola</span></h2><div class="edwrap" style="margin-top:10px"><table class="ed"><thead><tr><th>Categoria</th><th>Periodo</th><th>Budget €</th><th>Sottocategorie</th><th></th></tr></thead><tbody>${cat}</tbody></table></div>
         <div style="margin-top:12px"><button class="btn" data-act="addrow" data-coll="categories">${ic("plus", 15)} Aggiungi categoria</button></div></section>
       <section class="card s4 ${anim()}"><h2>Il mese in numeri</h2><div id="riep" style="margin-top:8px">${riepilogoBudget()}</div>
@@ -1888,7 +1930,8 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
         <div style="margin-top:12px"><button class="btn" data-act="addrow" data-coll="fisse">${ic("plus", 15)} Aggiungi spesa fissa</button></div></section>
       <section class="card s12 ${anim()}"><h2>Spese annuali <span class="r">coperte dal salvadanaio · mesi come numeri (es. 4, 10)</span></h2><div class="edwrap" style="margin-top:10px"><table class="ed"><thead><tr><th>Nome</th><th>Importo €</th><th>Mesi</th><th>Giorno</th><th>Dal mese</th><th></th></tr></thead><tbody>${an}</tbody></table></div>
         <div style="margin-top:12px"><button class="btn" data-act="addrow" data-coll="annualiDef">${ic("plus", 15)} Aggiungi spesa annuale</button></div></section>
-      <p class="note s12">Livelli del fondo, mesi speciali, conti del check, debiti e regole automatiche restano nelle impostazioni dell'app.</p>
+      ${regH}
+      <p class="note s12">Livelli del fondo, mesi speciali, conti del check e debiti restano nelle impostazioni dell'app.</p>
     </div>`;
   }
   function bindBudget() {
@@ -2421,6 +2464,13 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     },
     perClaude: async () => { const txt = riepilogoPerClaude(); try { await navigator.clipboard.writeText(txt); toast("Riepilogo copiato", "Incollalo nella chat con Claude: contiene solo totali, niente movimenti né numeri di conto.", "ok"); } catch (e) { modal("Riepilogo per Claude", `<textarea class="inp" style="width:100%;height:50vh;font:12px ui-monospace,monospace">${esc(txt)}</textarea>`, `<button class="btn pri" data-x>Chiudi</button>`); } },
     eTab: d => { F.eTab = d.v; F.eSel.clear(); $$("button[data-act=eTab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); renderTabE(); },
+    rivediColonne: () => { F.rivediColonne = true; cartaForzata = false; $("#gfile").click(); },
+    eIgnSempre: d => { const m = E.mov.find(x => x.id === d.id); if (!m) return; const k = chiaveRic(m.desc); commit(S => { S.dash = S.dash || {}; S.dash.ignora = [...new Set([...(S.dash.ignora || []), k])]; }, { config: true }); toast(`Ignoro sempre "${k}"`, "Vale anche per gli estratti futuri. Lo annulli dalla scheda Ignorati.", "ok"); },
+    eIgnNo: d => { const m = E.mov.find(x => x.id === d.id); if (!m) return; const k = chiaveRic(m.desc); commit(S => { S.dash.ignora = (S.dash.ignora || []).filter(x => x !== k); }, { config: true }); },
+    budgetSug: d => { const c = S.categories.find(x => x.id === d.id); if (!c) return; commit(S => { S.categories.find(x => x.id === d.id).budget = +d.v; }, { config: true }); toast(`${c.nome}: nuovo budget ${eur(+d.v)}`, "Arriva anche sull'iPhone.", "ok"); },
+    budgetSugTutti: () => { const sg = budgetSuggeriti().filter(x => x.diverso); commit(S => sg.forEach(x => { S.categories.find(c => c.id === x.c.id).budget = x.sug; }), { config: true }); toast(`${plural(sg.length, "budget aggiornato", "budget aggiornati")}`, "Arrivano anche sull'iPhone.", "ok"); },
+    regolaDel: d => { commit(S => { delete S.imparate[d.k]; }); toast("Regola tolta", "", "ok"); },
+    aiuto: () => modal("Scorciatoie da tastiera", `<div class="kvl"><span>Nuova spesa</span><span><kbd>N</kbd></span></div><div class="kvl"><span>Cerca</span><span><kbd>/</kbd></span></div><div class="kvl"><span>Cambia sezione</span><span><kbd>1</kbd> … <kbd>5</kbd></span></div><div class="kvl"><span>Sincronizza</span><span><kbd>R</kbd></span></div><div class="kvl"><span>Nascondi importi</span><span><kbd>H</kbd></span></div><div class="kvl"><span>Questo aiuto</span><span><kbd>?</kbd></span></div>`, `<span class="sp"></span><button class="btn pri" data-x>Ok</button>`),
     eAdd1: d => { const m = E.mov.find(x => x.id === d.id); if (!m) return; if (catAuto(m).cat) aggiungiMov([m.id]); else modaleSpesa({ mov: m }); },
     eSenza: () => { F.eSenza = !F.eSenza; renderTabE(); },
     eAdd: d => { const m = E.mov.find(x => x.id === d.id); if (m) modaleSpesa({ mov: m }); },
@@ -2452,6 +2502,8 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       else if (e.key === "/") { e.preventDefault(); if (view !== "spese") go("spese"); setTimeout(() => $("#f-q")?.focus(), 30); }
       else if (/^[1-8]$/.test(e.key) && !isMobile()) go(VIEWS[+e.key - 1][0]);
       else if (e.key === "r" || e.key === "R") sync(true);
+      else if (e.key === "?") { e.preventDefault(); ACT.aiuto(); }
+      else if (e.key === "h" || e.key === "H") ACT.hide();
     });
     const gf = $("#gfile"); gf.onchange = async () => { const fs = [...gf.files], carta = cartaForzata; gf.value = ""; cartaForzata = false; for (const f of fs) await importaFile(f, { carta }); };
     document.addEventListener("pointermove", showTip, { passive: true });
