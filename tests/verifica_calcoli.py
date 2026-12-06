@@ -73,6 +73,7 @@ with sync_playwright() as p:
       localStorage.setItem("spiccio.local.v1", JSON.stringify({ token: "x", gistId: "y" }));
       localStorage.setItem("spiccio.estratti.v1", JSON.stringify(E));
     }""", [E, spese])
+    if os.environ.get("TEMA"): pg.evaluate("localStorage.setItem('spiccio.dash.pref', JSON.stringify({ tema: 'scuro' }))")
     pg.goto(URL + "?t=1#anni"); pg.wait_for_timeout(1500)
     r = pg.evaluate("""() => { const D = window.__spiccioDash, fl = D.flusso(), V = fl.voci, sum = t => V.filter(v => v.tipo === t).reduce((a, v) => a + v.imp, 0);
       const stip = V.filter(v => v.tipo === "entrata" && v.grp === "Stipendio").reduce((a, v) => a + v.imp, 0);

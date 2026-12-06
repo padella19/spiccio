@@ -28,6 +28,17 @@
   --disp: "Space Grotesk", Inter, system-ui, sans-serif;
   color-scheme: light;
 }
+html[data-tema="scuro"] {
+  --bg: #15130F; --side: #1B1814; --card: #211E19; --soft: #2A2620; --soft2: #34302A; --line: #322E27; --line2: #464035;
+  --ink: #F3EEE4; --ink2: #D2CBBE; --mut: #A39B8C; --dim: #7B7366;
+  --acc: #6F8BFF; --acc2: #A9B9FF; --acc-soft: #252C4A; --acc-mid: #4B5DA8;
+  --ok: #3CC37F; --ok-soft: rgba(60,195,127,.14); --warn: #E9A23B; --warn-soft: rgba(233,162,59,.15); --bad: #F06A6A; --bad-soft: rgba(240,106,106,.14);
+  --sh: 0 18px 40px -22px rgba(0,0,0,.7), 0 2px 6px -2px rgba(0,0,0,.4); --sh2: 0 34px 60px -28px rgba(0,0,0,.8), 0 4px 12px -4px rgba(0,0,0,.5);
+  color-scheme: dark;
+}
+html[data-tema="scuro"] .ebar, html[data-tema="scuro"] .erow:hover { background: var(--soft); }
+html[data-tema="scuro"] .ecw.prop .ecat { background-color: var(--acc-soft); }
+html[data-tema="scuro"] [style*="#F3F5FF"] { background: var(--card) !important; }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -287,6 +298,12 @@ table.t tfoot td { position: sticky; bottom: 0; background: var(--card); font-we
 .btn[disabled] { opacity: .45; pointer-events: none; }
 .erow .badge { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .erow { grid-template-columns: auto 36px minmax(0, 1fr) auto auto; } .erow .einfo { grid-column: 3 / -1; grid-row: 2; justify-self: start; } }
+/* rifinitura */
+.card h2 { color: var(--ink); letter-spacing: -.01em; }
+.kpi { min-height: 120px; }
+.kpi .v { font-variant-numeric: tabular-nums; }
+.grid { align-items: stretch; }
+.lead { max-width: 72ch; }
 .subnav { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: -8px 0 20px; border-bottom: 1px solid var(--line); }
 .subnav button { border: 0; background: none; padding: 10px 14px 12px; font-weight: 600; color: var(--mut); cursor: pointer; white-space: nowrap; position: relative; font-size: 14px; }
 .subnav button:hover { color: var(--ink); }
@@ -376,7 +393,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
 <body>
 <div id="app"><div class="setup"><p class="mut" style="text-align:center">Carico la dashboard…</p></div></div>
 <div id="tip" hidden></div>
-<input type="file" id="gfile" accept=".csv,.txt,.xlsx,.xls,.ods" multiple hidden>
+<input type="file" id="gfile" accept=".csv,.txt,.xlsx,.xls,.ods,.pdf" multiple hidden>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="icons.js"></script>
 <script src="core.js"></script>
@@ -437,7 +454,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   }
   // rilegge L prima di salvare, per non cancellare campi scritti dall'app (push, promemoria…)
   function saveLocal() {
-    if (SECURE) { try { localStorage.setItem(PREF, JSON.stringify({ nascondi: !!L.nascondi })); } catch (e) {} return; }
+    if (SECURE) { try { const pr = JSON.parse(localStorage.getItem(PREF) || "{}"); localStorage.setItem(PREF, JSON.stringify({ ...pr, nascondi: !!L.nascondi })); } catch (e) {} return; }
     try { const cur = JSON.parse(localStorage.getItem(LKEY) || "{}"); localStorage.setItem(LKEY, JSON.stringify({ ...cur, ...L })); } catch (e) {}
   }
   function saveData() {
@@ -651,6 +668,39 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     return rows.filter(r => r.some(c => String(c).trim()));
   }
   let xlsxPromise = null;
+  let pdfPromise = null;
+  function caricaPDF() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (!pdfPromise) pdfPromise = new Promise((ok, ko) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js";
+      s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js"; ok(window.pdfjsLib); };
+      s.onerror = () => { pdfPromise = null; ko(new Error("non riesco a caricare il lettore PDF (serve internet)")); };
+      document.head.append(s);
+    });
+    return pdfPromise;
+  }
+  // Estratto in PDF (tipico della carta di credito): righe con data, descrizione e importo.
+  async function leggiPDF(file) {
+    const lib = await caricaPDF(), doc = await lib.getDocument({ data: await file.arrayBuffer() }).promise, righe = [];
+    for (let pg = 1; pg <= doc.numPages; pg++) {
+      const tc = await (await doc.getPage(pg)).getTextContent(), perY = new Map();
+      tc.items.forEach(it => { if (!it.str.trim()) return; const y = Math.round(it.transform[5] / 3) * 3; (perY.get(y) || perY.set(y, []).get(y)).push({ x: it.transform[4], t: it.str }); });
+      [...perY.entries()].sort((a, b) => b[0] - a[0]).forEach(([, its]) => righe.push(its.sort((a, b) => a.x - b.x).map(i => i.t).join(" ").replace(/\s+/g, " ").trim()));
+    }
+    const RXD = /^(\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4})\s+/, RXI = /(-?\s?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})\s*(-|CR|\+|€|EUR)?\s*$/i;
+    const out = [["Data", "Descrizione", "Importo"]];
+    for (const r of righe) {
+      const md = r.match(RXD), mi = r.match(RXI); if (!md || !mi) continue;
+      let desc = r.slice(md[0].length, r.length - mi[0].length).replace(/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\s+/, "").replace(/\s+(EUR|€)\s*$/i, "").trim();
+      if (!desc || /saldo|totale|riepilogo|pagamento minimo|estratto conto precedente/i.test(desc)) continue;
+      let imp = parseAmount(mi[1].replace(/\s/g, "")); if (!isFinite(imp)) continue;
+      if (/^(CR|\+)$/i.test(mi[2] || "")) imp = -Math.abs(imp);
+      out.push([md[1], desc, String(imp).replace(".", ",")]);
+    }
+    if (out.length < 2) throw new Error("In questo PDF non trovo righe con data, descrizione e importo. Se la banca lo permette, scarica il CSV o l'Excel.");
+    return out;
+  }
   function caricaXLSX() {
     if (window.XLSX) return Promise.resolve(window.XLSX);
     if (!xlsxPromise) xlsxPromise = new Promise((ok, ko) => {
@@ -663,7 +713,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
   }
   async function leggiFile(file) {
     const n = file.name.toLowerCase();
-    if (n.endsWith(".pdf")) throw new Error("I PDF non li leggo ancora: dalla banca scarica il CSV o l'Excel.");
+    if (n.endsWith(".pdf")) return leggiPDF(file);
     if (/\.(xlsx|xls|xlsm|ods)$/.test(n)) {
       const X = await caricaXLSX();
       const wb = X.read(await file.arrayBuffer(), { type: "array", cellDates: true });
@@ -675,8 +725,8 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     return parseCSV(txt);
   }
   const KW = {
-    data: /^(data( (operazione|contabile|valuta|transazione|movimento))?|date|started date|completed date|data op\.?|giorno)$/i,
-    desc: /(descrizione|description|dettagli|operazione|merchant|esercente|beneficiario|motivo|note|causale|tipologia)/i,
+    data: /^(data( (operazione|contabile|valuta|transazione|movimento|e ora))?|date|started date|completed date|data op\.?|giorno|transaction date)$/i,
+    desc: /(descrizione|description|dettagli|operazione|merchant|esercente|beneficiario|motivo|note|causale|tipologia|^nome$|^name$|controparte|counterpart)/i,
     imp: /^(importo|amount|ammontare|importo \(?eur\)?|importo euro|valore|totale)$/i,
     dare: /(uscite|addebiti|addebito|dare|debit|importo uscita|uscita)/i,
     avere: /(entrate|accrediti|accredito|avere|credit|importo entrata|entrata)/i,
@@ -696,7 +746,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     const okDesc = (c, i) => i !== data && !/^data|^date|date$/i.test(c);
     let desc = hdr.findIndex((c, i) => okDesc(c, i) && /descrizione|description|dettagli|merchant|esercente/i.test(c));
     if (desc < 0) desc = hdr.findIndex((c, i) => okDesc(c, i) && KW.desc.test(c));
-    const desc2 = hdr.findIndex((c, i) => okDesc(c, i) && i !== desc && /causale|tipologia|tipo operazione|^type$/i.test(c));
+    const desc2 = hdr.findIndex((c, i) => okDesc(c, i) && i !== desc && /causale|tipologia|tipo operazione|^type$|^kind$|^tipo$/i.test(c));
     const map = { header: h, data, desc, desc2, imp: find(KW.imp), dare: -1, avere: -1, fee: find(KW.fee), stato: find(KW.stato) };
     if (map.imp < 0) { map.dare = find(KW.dare); map.avere = find(KW.avere); }
     return map;
@@ -1083,6 +1133,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
             <div class="st" id="syncst"></div>
             <div class="iconrow">
               <button class="btn ico" data-act="sync" title="Sincronizza ora (R)" aria-label="Sincronizza ora">${ic("sync", 16)}</button>
+              <button class="btn ico" data-act="tema" title="${document.documentElement.dataset.tema === "scuro" ? "Tema chiaro" : "Tema scuro"}" aria-label="Cambia tema">${ic(document.documentElement.dataset.tema === "scuro" ? "star" : "moon", 16)}</button>
               <button class="btn ico" data-act="hide" title="${L.nascondi ? "Mostra importi" : "Nascondi importi"}" aria-label="${L.nascondi ? "Mostra importi" : "Nascondi importi"}">${ic(L.nascondi ? "eyeOff" : "eye", 16)}</button>
               <button class="btn ico" data-act="esci" title="${SECURE ? "Blocca" : "Scollega questo dispositivo"}" aria-label="${SECURE ? "Blocca" : "Scollega questo dispositivo"}">${ic("lock", 16)}</button>
             </div>
@@ -1297,7 +1348,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
         <td><input type="checkbox" data-ck="${x.id}" ${F.sel.has(x.id) ? "checked" : ""} aria-label="Seleziona"></td>
         <td class="dt">${dTab(new Date(x.ts))}</td>
         <td class="nt"><span class="a" data-act="edit" data-id="${x.id}">${esc(x.nota || "(senza nota)")}</span>${x.motivo ? `<span class="m">fuori budget: ${esc(x.motivo)}</span>` : ""}</td>
-        <td><select class="inl" data-f="cat" data-id="${x.id}" aria-label="Categoria">${catOpts(x.cat)}</select></td>
+        <td><span style="display:inline-flex;align-items:center;gap:6px"><span style="color:${colCat(x.cat)};display:inline-flex">${ic(S.categories.find(c => c.id === x.cat)?.icon || "tag", 15)}</span><select class="inl" data-f="cat" data-id="${x.id}" aria-label="Categoria">${catOpts(x.cat)}</select></span></td>
         <td><select class="inl" data-f="sub" data-id="${x.id}" aria-label="Sottocategoria">${subOpts(x)}</select></td>
         <td><select class="inl" data-f="metodo" data-id="${x.id}" aria-label="Metodo">${metOpts(x.metodo)}</select></td>
         <td class="r imp ${x.importo < 0 ? "pos" : ""}">${x.importo < 0 ? "+" + M(-x.importo) : M(x.importo)}</td>
@@ -1456,7 +1507,7 @@ table.ed input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--a
     const drop = `<section class="drop ${anim()}" id="drop">
       <div style="flex:1 1 280px;display:flex;align-items:center;gap:14px">
         <span class="scene" aria-hidden="true"><span class="sheet"></span><span class="sheet"></span><span class="sheet"></span></span>
-        <div><div style="font-weight:650">Trascina qui il file della banca</div><div class="mut" style="font-size:12.5px">CSV o Excel, del conto o della carta di credito · <a class="a" data-act="rivediColonne" style="cursor:pointer">rivedi le colonne</a> · ${SECURE ? "nulla resta sul computer: i movimenti vanno su GitHub cifrati con la tua password" : "resta solo su questo dispositivo"}</div></div>
+        <div><div style="font-weight:650">Trascina qui il file della banca</div><div class="mut" style="font-size:12.5px">CSV, Excel o PDF, del conto o della carta di credito (anche Revolut e Satispay) · <a class="a" data-act="rivediColonne" style="cursor:pointer">rivedi le colonne</a> · ${SECURE ? "nulla resta sul computer: i movimenti vanno su GitHub cifrati con la tua password" : "resta solo su questo dispositivo"}</div></div>
       </div>
       <div style="display:flex;gap:10px;flex-wrap:wrap">${conti.length ? conti.map(([n, c]) => { const gg = c.ultimo ? giorni(new Date(), c.ultimo) : 999; return `<div class="acct"><b>${esc(n)}</b><span class="${gg > 35 ? "wrn" : ""}">aggiornato al ${c.ultimo ? dDay(new Date(c.ultimo)) : "—"}</span></div>`; }).join("") : `<div class="acct"><b>Nessun conto</b><span>carica il primo estratto</span></div>`}</div>
     </section>`;
@@ -1718,8 +1769,8 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       const ese = {}; sp.filter(x => x.importo > 0).forEach(x => { const k = (x.nota || "(senza nota)").trim(); ese[k] = ese[k] || { n: 0, t: 0 }; ese[k].n++; ese[k].t += x.importo; });
       const topE = Object.entries(ese).sort((a, b) => b[1].t - a[1].t).slice(0, 8);
       det = `<section class="card s12 ${anim()}"><h2>${esc(ac.nome)} nel dettaglio <span class="r"><button class="btn sm ghost" data-act="anaCat" data-v="">${ic("close", 14)} chiudi</button></span></h2>
-        <div class="grid" style="margin-top:10px"><div class="s6"><div class="mut" style="font-weight:600;margin-bottom:6px">Sottocategorie</div>${subs.map(([k, v]) => `<div class="pb"><div class="h"><b>${esc(k)}</b><span>${M(v)} · ${Math.round(v / tsub * 100)}%</span></div><div class="t"><i class="grow" style="width:${pct(v, subs[0][1])}%;background:${colCat(ac.id)}"></i></div></div>`).join("") || `<div class="empty">—</div>`}</div>
-        <div class="s6"><div class="mut" style="font-weight:600;margin-bottom:6px">Dove spendi di più</div>${topE.map(([k, v]) => `<div class="li"><div class="tx"><div class="t1">${esc(k)}</div><div class="t2">${plural(v.n, "volta", "volte")} · ${M(v.t / v.n)} in media</div></div><span class="x">${M(v.t)}</span></div>`).join("") || `<div class="empty">—</div>`}</div></div></section>`;
+        <div class="grid" style="margin-top:10px"><div class="s6"><div class="mut" style="font-weight:600;margin-bottom:6px">Sottocategorie</div>${subs.map(([k, v]) => `<div class="pb"><div class="h"><b>${esc(k)}</b><span>${M(v)} · ${Math.round(v / tsub * 100)}%</span></div><div class="t"><i class="grow" style="width:${pct(v, subs[0][1])}%;background:${colCat(ac.id)}"></i></div></div>`).join("") || `<div class="empty">Ancora niente qui: compare quando ci sono spese nel periodo.</div>`}</div>
+        <div class="s6"><div class="mut" style="font-weight:600;margin-bottom:6px">Dove spendi di più</div>${topE.map(([k, v]) => `<div class="li"><div class="tx"><div class="t1">${esc(k)}</div><div class="t2">${plural(v.n, "volta", "volte")} · ${M(v.t / v.n)} in media</div></div><span class="x">${M(v.t)}</span></div>`).join("") || `<div class="empty">Ancora niente qui: compare quando ci sono spese nel periodo.</div>`}</div></div></section>`;
     }
     const catSec = `<div class="s12 ${anim()}"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px"><h2 class="disp" style="margin:0;font-size:17px">Ogni categoria, mese per mese</h2><span class="mut" style="font-size:13px">tratteggio = budget · il badge confronta gli ultimi ${half} mesi con quelli prima · clic per il dettaglio</span></div><div class="minis">${minis}</div></div>`;
 
@@ -1752,7 +1803,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
 
     const top = K.topEsercenti(s0, P.corrente.e, 7);
     const eseSec = `<section class="card tilt s6 full-md stretch hide-m ${anim()}"><h2>Dove spendi di più <span class="r">ultimi ${F.anaN} mesi</span></h2><p class="lead">Raggruppato per nota della spesa.</p>
-      ${top.map((x, i) => `<div class="li"><span class="disp mut" style="width:22px;font-weight:700;font-size:15px">${i + 1}</span><div class="tx"><div class="t1">${esc(x.nome)}</div><div class="t2">${plural(x.n, "volta", "volte")} · ${M(x.tot / x.n)} in media</div></div><span class="x disp" style="font-size:16px">${M0(x.tot)}</span></div>`).join("") || `<div class="empty">—</div>`}</section>`;
+      ${top.map((x, i) => `<div class="li"><span class="disp mut" style="width:22px;font-weight:700;font-size:15px">${i + 1}</span><div class="tx"><div class="t1">${esc(x.nome)}</div><div class="t2">${plural(x.n, "volta", "volte")} · ${M(x.tot / x.n)} in media</div></div><span class="x disp" style="font-size:16px">${M0(x.tot)}</span></div>`).join("") || `<div class="empty">Ancora niente qui: compare quando ci sono spese nel periodo.</div>`}</section>`;
 
     const prev = previsione(ch);
     const prevSec = `<section class="card s12 ${anim()}"><h2>I prossimi 3 mesi <span class="r">previsione da fisse, salvadanai e il tuo ritmo</span></h2><p class="lead">Quanto ti avanza a fine mese se spendi come negli ultimi 3 mesi (${M0(prev.ritmo)} al mese).</p>
@@ -1922,7 +1973,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       det = `<section class="card s12 ${anim()}" id="anni-det"><h2>${esc(nomeCat(F.anniCat))} nel dettaglio <span class="r"><button class="btn sm ghost" data-act="anniCat" data-v="">${ic("close", 14)} chiudi</button></span></h2>
         <div class="chart" data-chart="catAnni" style="height:190px;margin:10px 0 6px"></div>
         <div class="grid" style="margin-top:8px">
-          <div class="s6"><div class="mut" style="font-weight:600;margin-bottom:6px">${F.anniCat === "_fisse" ? "Voci" : "Dove"}</div>${top.map(([k, v]) => `<div class="li"><div class="tx"><div class="t1">${esc(k)}</div><div class="t2">${plural(v.n, "volta", "volte")} · ${M(v.t / v.n)} in media</div></div><span class="x">${M0(v.t)}</span></div>`).join("") || `<div class="empty">—</div>`}</div>
+          <div class="s6"><div class="mut" style="font-weight:600;margin-bottom:6px">${F.anniCat === "_fisse" ? "Voci" : "Dove"}</div>${top.map(([k, v]) => `<div class="li"><div class="tx"><div class="t1">${esc(k)}</div><div class="t2">${plural(v.n, "volta", "volte")} · ${M(v.t / v.n)} in media</div></div><span class="x">${M0(v.t)}</span></div>`).join("") || `<div class="empty">Ancora niente qui: compare quando ci sono spese nel periodo.</div>`}</div>
           <div class="s6">${subs.length > 1 ? `<div class="mut" style="font-weight:600;margin-bottom:6px">Sottocategorie</div>${subs.map(([k, v]) => `<div class="pb"><div class="h"><b>${esc(k)}</b><span>${M0(v)} · ${Math.round(v / ts * 100)}%</span></div><div class="t"><i class="grow" style="width:${pct(v, subs[0][1])}%;background:${colCat2(F.anniCat)}"></i></div></div>`).join("")}` : ""}
           ${F.anniCat === "_nocat" ? `<p class="note" style="margin-top:0">Queste uscite non hanno ancora una categoria.</p><button class="btn pri" data-act="categorizza">${ic("tag", 16)} Categorizza per esercente</button>` : ""}</div>
         </div></section>`;
@@ -1971,7 +2022,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
       ${det}
       ${extH}
       <section class="card s12 ${anim()}"><h2>Categorie anno per anno <span class="r">media al mese · più scuro = più alto</span></h2>${tab}</section>
-      <section class="card tilt s4 ${anim()}"><h2>Dove torni più spesso</h2>${topEs.map((x, i) => `<div class="li"><span class="disp mut" style="width:22px;font-weight:700">${i + 1}</span><div class="tx"><div class="t1">${esc(x.nome)}</div><div class="t2">${plural(x.n, "volta", "volte")} · ${M(x.t / x.n)} in media${x.trend !== null && x.trend !== undefined && Math.abs(x.trend) >= .15 ? ` · <span class="${x.trend < 0 ? "pos" : "neg"}">${x.trend < 0 ? "▼" : "▲"} ${Math.round(Math.abs(x.trend) * 100)}%</span>` : ""}</div></div><span class="x">${M0(x.t)}</span></div>`).join("") || `<div class="empty">—</div>`}</section>
+      <section class="card tilt s4 ${anim()}"><h2>Dove torni più spesso</h2>${topEs.map((x, i) => `<div class="li"><span class="disp mut" style="width:22px;font-weight:700">${i + 1}</span><div class="tx"><div class="t1">${esc(x.nome)}</div><div class="t2">${plural(x.n, "volta", "volte")} · ${M(x.t / x.n)} in media${x.trend !== null && x.trend !== undefined && Math.abs(x.trend) >= .15 ? ` · <span class="${x.trend < 0 ? "pos" : "neg"}">${x.trend < 0 ? "▼" : "▲"} ${Math.round(Math.abs(x.trend) * 100)}%</span>` : ""}</div></div><span class="x">${M0(x.t)}</span></div>`).join("") || `<div class="empty">Ancora niente qui: compare quando ci sono spese nel periodo.</div>`}</section>
       <section class="card tilt s4 ${anim()}"><h2>Le piccole spese <span class="r">sotto i 10 €</span></h2><div class="disp" style="font-size:34px;font-weight:700;margin-top:6px">${M0(somma(piccole, v => v.imp) / nM * 12)}<span class="mut" style="font-size:15px;font-weight:600"> all'anno</span></div>
         <p class="note" style="margin-top:4px">${plural(Math.round(piccole.length / nM * 12), "acquisto", "acquisti")} all'anno, in media ${M(piccole.length ? somma(piccole, v => v.imp) / piccole.length : 0)} l'uno. Caffè, snack, parcheggi: presi uno per uno non si notano.</p></section>
       <section class="card tilt s4 ${anim()}"><h2>Addebiti ricorrenti</h2><div class="disp" style="font-size:34px;font-weight:700;margin-top:6px">${M0(abAnno)}<span class="mut" style="font-size:15px;font-weight:600"> all'anno</span></div>
@@ -2347,7 +2398,8 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
         const cx = x0 + bw * (i + .5);
         o += `<g class="bh" ${tip(`<b>${cap(MESI[+r.k.slice(5) - 1])} ${r.k.slice(0, 4)}</b><br>Uscite ${M(r.v)}<br><span class="m">Media 12 mesi ${M(r.ma)}</span>`)}><rect x="${cx - bw / 2}" y="0" width="${bw}" height="${base}" fill="transparent"/><path d="${roundTop(cx - bar / 2, y(r.v), bar, base, 3)}" fill="var(--acc-mid)"/></g>`;
         if ((r.k.endsWith("-01") && cx - lastLbl > 40) || i === 0) lastLbl = cx, o += `<text x="${cx}" y="${h - 6}" text-anchor="${i === 0 ? "start" : "middle"}" fill="var(--mut)" font-size="11.5">${rows.length > 14 ? r.k.slice(0, 4) : MESI[+r.k.slice(5) - 1].slice(0, 3)}</text>`;
-        else if (rows.length <= 14) o += `<text x="${cx}" y="${h - 6}" text-anchor="middle" fill="var(--mut)" font-size="11">${MESI[+r.k.slice(5) - 1].slice(0, 1).toUpperCase()}</text>`;
+        else if (rows.length <= 14) o += `<text x="${cx}" y="${h - 6}" text-anchor="middle" fill="var(--mut)" font-size="11">${rows.length <= 8 ? MESI[+r.k.slice(5) - 1].slice(0, 3) : MESI[+r.k.slice(5) - 1].slice(0, 1).toUpperCase()}</text>`;
+        if (rows.length <= 8 && !L.nascondi) o += `<text x="${cx}" y="${y(r.v) - 6}" text-anchor="middle" fill="var(--ink)" font-size="11.5" font-weight="700" font-family="Space Grotesk">${eur0(r.v).replace(" €", "")}</text>`;
       });
       if (rows.length > 1) o += `<path class="draw" pathLength="1" d="${rows.map((r, i) => `${i ? "L" : "M"}${x0 + bw * (i + .5)},${y(r.ma)}`).join("")}" fill="none" stroke="var(--ink)" stroke-width="2.25" stroke-linejoin="round"/>`;
       return o + `</svg>`;
@@ -2438,7 +2490,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     },
     mesi(el) {
       const P = periodo(), rows = P.vista.map(c => ({ c, v: varMese(c), b: K.budgetVariabiliCiclo(c.s), live: inCorso(c) }));
-      const q = K.quadroMese();
+      const q = KV().quadroMese(); rows.forEach(r => { if (r.live) r.v = q.speso; });
       const w = W(el), h = H(el), sm = w < 640, x0 = sm ? 40 : 64, top = 40, base = h - (sm ? 46 : 52);
       const mx = niceMax(Math.max(...rows.map(r => Math.max(r.v, r.b, r.live ? q.proiezione : 0))) * 1.08);
       const y = v => base - (base - top) * v / mx;
@@ -2763,6 +2815,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
     perClaude: async () => { const txt = riepilogoPerClaude(); try { await navigator.clipboard.writeText(txt); toast("Riepilogo copiato", "Incollalo nella chat con Claude: contiene solo totali, niente movimenti né numeri di conto.", "ok"); } catch (e) { modal("Riepilogo per Claude", `<textarea class="inp" style="width:100%;height:50vh;font:12px ui-monospace,monospace">${esc(txt)}</textarea>`, `<button class="btn pri" data-x>Chiudi</button>`); } },
     eTab: d => { if (view !== "estratti") { F.eTab = d.v; go("estratti"); return; } F.eTab = d.v; F.eSel.clear(); $$("button[data-act=eTab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === d.v)); renderTabE(); },
     cercaG: () => modaleCerca(),
+    tema: () => { const sc = document.documentElement.dataset.tema !== "scuro"; document.documentElement.dataset.tema = sc ? "scuro" : ""; try { const pr = JSON.parse(localStorage.getItem(PREF) || "{}"); pr.tema = sc ? "scuro" : ""; localStorage.setItem(PREF, JSON.stringify(pr)); } catch (e) {} animate = false; render(); },
     stipN: d => { F.stipN = +d.v; animate = false; render(); },
     obNuovo: d => modaleOb({ nome: d.n === "Altro obiettivo" ? "" : d.n, icon: d.i }),
     obEdit: d => { const o = (S.dash?.obiettivi || []).find(x => x.id === d.id); if (o) modaleOb({ ...o }); },
@@ -2798,6 +2851,7 @@ const base = F.eSel.size ? v.filter(m => F.eSel.has(m.id)) : v, pronte = base.fi
   function go(v) { ultimoSub[gruppo(v).id] = v; view = v; F.sel.clear(); F.eSel.clear(); history.replaceState(null, "", "#" + v); window.scrollTo(0, 0); animate = true; render(); }
 
   function init() {
+    try { if (JSON.parse(localStorage.getItem(PREF) || "{}").tema === "scuro") document.documentElement.dataset.tema = "scuro"; } catch (e) {}
     loadAll();
     document.addEventListener("click", e => {
       if (e.target.closest(".ov")) { const a = e.target.closest("[data-act]"); if (a && ACT[a.dataset.act] && !e.target.closest(".modal")) return; }
